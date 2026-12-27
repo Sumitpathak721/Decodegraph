@@ -1,0 +1,453 @@
+import { createHash } from "node:crypto";
+import { semanticVersion, type CodeSymbol, type Files, type Flow, type SemanticIndex, type Snapshot, type Step,
+  type SymbolSpan, type SymbolUse } from "../shared.js";
+import { projectClassMembers } from "./projections.js";
+import { typeInfo } from "./symbolType.js";
+
+type Site = { file: string; start: number; end: number };
+type Declaration = Site & Pick<CodeSymbol, "scopeId" | "name" | "kind" | "decorators"> & {
+  key?: string; type?: string; returnType?: string; role?: "declaration" | "definition"; workflowId?: string;
+};
+type Access = Site & Pick<SymbolUse, "scopeId" | "mode" | "symbolId" | "call"> & { lookup?: string; member?: boolean };
+type Module = SemanticIndex["modules"][number];
+type Scope = SemanticIndex["scopes"][number];
+type Unit = SemanticIndex["sourceUnits"][number];
+const types = new Set(["class", "struct", "union", "interface", "enum"]);
+const callable = new Set(["method", "constructor", "function", "lambda", "script"]);
+const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+const idFor = (prefix: string, ...key: unknown[]) => `${prefix}:${digest(JSON.stringify(key)).slice(0, 24)}`;
+export const sourceUnitId = (file: string) => idFor("file", file);
+export const configuredId = (configuration: string, index: number, id: string) => idFor("module", "cmake", configuration, index, id);
+const siteKey = (s: Site) => JSON.stringify([s.file, s.start, s.end]);
+
+// Adapters emit plain offsets/IDs while their trees are live. Resolve uses
+// only after all declarations in this snapshot have been collected.
+export class SemanticBuilder {
+  private readonly units = new Map<string, Unit>();
+  private readonly modules = new Map<string, Module>();
+  private readonly memberships = new Set<string>();
+  private readonly scopes = new Map<string, Scope>();
+  private readonly symbols = new Map<string, CodeSymbol>();
+  private readonly bindings = new Map<string, Map<string, CodeSymbol[]>>();
+  private readonly lines = new Map<string, number[]>();
+  private readonly pending: Access[] = [];
+  private readonly deferred: (() => void)[] = [];
+  private readonly bodies = new Map<string, string>();
+
+  constructor(private readonly files: Files, languageOf: (file: string) => Unit["language"], overview = false) {
+    for (const [path, text] of files) {
+      const language = languageOf(path);
+      const contentHash = overview && text.startsWith("\0xml:") ? text.slice(5) : digest(text);
+      this.units.set(path, { id: sourceUnitId(path), path, language, contentHash,
+        coverage: overview ? "deferred" : "structure" });
+      if (!overview) this.module(path, path, "module");
+    }
+  }
+
+  file(file: string) { return this.files.get(file)!; }
+  syntax(file: string) { this.units.get(file)!.coverage = "syntax"; }
+  defer(work: () => void) { this.deferred.push(work); }
+  kind(symbolId: string) { return this.symbols.get(symbolId)!.kind; }
+  module(file: string, name: string, kind: Module["kind"], parentId?: string) {
+    const unit = this.units.get(file)!;
+    const id = idFor("module", kind === "target" ? file : unit.language, kind, parentId, name);
+    if (!this.modules.has(id)) this.modules.set(id, { id, name, kind, ...(parentId && { parentId }), sourceUnitIds: [] });
+    this.addMember(id, unit);
+    return id;
+  }
+  private addMember(id: string, unit: Unit) {
+    const key = `${id}:${unit.id}`;
+    if (!this.memberships.has(key)) {
+      this.memberships.add(key);
+      this.modules.get(id)!.sourceUnitIds.push(unit.id);
+    }
+  }
+  target(site: Site, name: string, paths: string[], manifest = site.file) {
+    const id = this.module(manifest, name, "target");
+    const module = this.modules.get(id)!;
+    for (const path of paths) {
+      const unit = this.units.get(path);
+      if (unit) this.addMember(id, unit);
+    }
+    const symbolId = this.declare({ ...site, name, kind: "target", scopeId: this.root(manifest), key: name });
+    module.build = { system: this.units.get(site.file)!.language === "cmake" ? "cmake" : "msbuild",
+      origin: "declared", symbolId };
+    return symbolId;
+  }
+  global(file: string) {
+    const id = `global:${this.units.get(file)!.language}`;
+    if (!this.scopes.has(id)) this.scopes.set(id, { id, kind: "global", name: "global", parentScopeId: null });
+    return id;
+  }
+  root(file: string) {
+    const id = `scope:${this.units.get(file)!.id}`;
+    if (!this.scopes.has(id)) this.scopes.set(id, { id, kind: "module", name: file, parentScopeId: this.global(file) });
+    return id;
+  }
+  scope(ownerSymbolId: string) {
+    const id = `scope:${ownerSymbolId}`;
+    if (!this.scopes.has(id)) {
+      const { name, kind, scopeId } = this.symbols.get(ownerSymbolId)!;
+      this.scopes.set(id, { id, name, kind, ownerSymbolId, parentScopeId: scopeId });
+    }
+    return id;
+  }
+  // Go receiver methods can precede their type, even across files. Reserve
+  // the scope by package and name without inventing a declaration.
+  receiverScope(parentScopeId: string, name: string, ownerSymbolId?: string) {
+    const id = idFor("receiver", parentScopeId, name);
+    if (ownerSymbolId) {
+      this.scopes.set(id, { id, name, parentScopeId, ownerSymbolId, kind: this.kind(ownerSymbolId) });
+    } else if (!this.scopes.has(id)) {
+      this.scopes.set(id, { id, name, parentScopeId, kind: "type" });
+    }
+    return id;
+  }
+  block(parentScopeId: string, file: string, start: number) {
+    const id = idFor("block", parentScopeId, file, start);
+    if (!this.scopes.has(id)) this.scopes.set(id, { id, name: "block", kind: "block", parentScopeId });
+    return id;
+  }
+
+  private span({ file, start, end }: Site): SymbolSpan {
+    if (!this.lines.has(file)) {
+      const lines = [0];
+      for (const match of this.file(file).matchAll(/\r\n?|\n/g)) lines.push(match.index + match[0].length);
+      this.lines.set(file, lines);
+    }
+    const starts = this.lines.get(file)!;
+    function lineAt(offset: number) {
+      let low = 0, high = starts.length;
+      while (low + 1 < high) {
+        const mid = (low + high) >>> 1;
+        if (starts[mid] <= offset) low = mid;
+        else high = mid;
+      }
+      return low + 1;
+    }
+    return { sourceUnitId: this.units.get(file)!.id, start, end, startLine: lineAt(start), endLine: lineAt(end) };
+  }
+
+  declare(decl: Declaration) {
+    const { scopeId, kind, name, file, start, role = "declaration" } = decl;
+    const names = this.bindings.get(scopeId) ?? new Map<string, CodeSymbol[]>();
+    const siblings = names.get(name) ?? [];
+    const language = this.units.get(file)!.language;
+    const cpp = language === "cpp";
+    // A C++ forward declaration can use a different class-key than its definition.
+    const identity = cpp && kind === "struct" ? "class" : kind;
+    let id = idFor("sym", scopeId, identity, decl.key ?? [file, name, siblings.length]);
+    let symbol = this.symbols.get(id);
+    if (cpp && symbol && role === "definition" && (callable.has(kind) || types.has(kind))
+      && symbol.occurrences.some(o => o.role === "definition")) {
+      // Multiple build targets can contain independent definitions of the
+      // same qualified signature. Each body needs its own locals and workflow.
+      id = idFor("sym", id, file, start);
+      symbol = undefined;
+    }
+    if (!symbol) {
+      symbol = { id, scopeId, name, kind, occurrences: [] };
+      this.symbols.set(id, symbol);
+      this.bindings.set(scopeId, names);
+      names.set(name, siblings);
+      siblings.push(symbol);
+    }
+    if (role === "definition" && symbol.kind !== kind) {
+      symbol.kind = kind;
+      const owned = this.scopes.get(`scope:${id}`);
+      if (owned) owned.kind = kind;
+    }
+    const source = this.span(decl);
+    const last = symbol.occurrences.at(-1);
+    if (!last || last.role !== role || last.source.sourceUnitId !== source.sourceUnitId
+      || last.source.start !== start || last.source.end !== decl.end) symbol.occurrences.push({ role, source });
+    if (decl.type && (!symbol.type || role === "definition")) symbol.type = typeInfo(decl.type, language);
+    if (callable.has(kind) || decl.returnType) {
+      symbol.signature ??= { parameters: [] };
+      if (decl.returnType && (!symbol.signature.returnType || role === "definition")) {
+        symbol.signature.returnType = typeInfo(decl.returnType, language);
+      }
+    }
+    if (decl.workflowId) symbol.bodyWorkflowId = decl.workflowId;
+    if (decl.decorators?.length) symbol.decorators = decl.decorators;
+    if (callable.has(kind) || kind === "property") this.bodies.set(siteKey(decl), id);
+    return id;
+  }
+  parameters(callableId: string, ids: string[]) {
+    const symbol = this.symbols.get(callableId)!;
+    (symbol.signature ??= { parameters: [] }).parameters = ids.map(symbolId => ({ symbolId }));
+  }
+  find(scopeId: string, name: string, definitionFile?: string) {
+    const options = this.bindings.get(scopeId)?.get(name);
+    if (options?.length === 1) return options[0].id;
+    if (!definitionFile || !options?.every(s => types.has(s.kind))) return;
+    const unit = this.units.get(definitionFile)!;
+    const local = options.filter(s => s.occurrences.some(o => o.role === "definition" && o.source.sourceUnitId === unit.id));
+    return local.length === 1 ? local[0].id : undefined;
+  }
+  access(use: Access) {
+    if (use.start >= 0 && use.end > use.start && use.end <= this.file(use.file).length) this.pending.push(use);
+  }
+  private resolve(use: Access) {
+    if (use.symbolId) return this.symbols.get(use.symbolId)?.id;
+    if (!use.lookup) return;
+    const unit = this.units.get(use.file)!;
+    let scope = this.scopes.get(use.scopeId);
+    while (scope) {
+      const isClass = types.has(scope.kind);
+      if (use.member ? isClass : !(isClass && unit.language === "python")) {
+        const choices = this.bindings.get(scope.id)?.get(use.lookup);
+        if (choices) {
+          const eligible = choices.filter(s => s.kind !== "local" || unit.language === "python" ||
+            s.occurrences.some(o => o.source.sourceUnitId === unit.id && o.source.start <= use.start));
+          if (eligible.length) return eligible.length === 1 ? eligible[0].id : undefined;
+        }
+        if (use.member) return;
+      }
+      scope = scope.parentScopeId ? this.scopes.get(scope.parentScopeId) : undefined;
+    }
+  }
+
+  finish(flows: Flow[], diagnostics: string[]): SemanticIndex {
+    for (const work of this.deferred) work();
+    const owners = new Map<string, CodeSymbol>();
+    const workflows = new Map<string, Flow>();
+    for (const symbol of this.symbols.values()) if (symbol.bodyWorkflowId) owners.set(symbol.bodyWorkflowId, symbol);
+    for (const flow of flows) {
+      if (flow.kind !== "logic" || !flow.steps.length) continue;
+      const entry = flow.steps[0];
+      const language = flow.scope?.language;
+      const structural = language && ["html", "css", "xml", "cmake", "dotnet"].includes(language);
+      const id = !structural && this.bodies.get(siteKey(entry.source));
+      let owner = owners.get(flow.id) ?? (id ? this.symbols.get(id) : undefined);
+      if (!owner && this.files.has(entry.source.file)) {
+        const { file } = entry.source;
+        const fn = (language === "cmd" || language === "powershell") && entry.label !== file;
+        const key = this.declare({ ...entry.source, name: entry.label, scopeId: this.root(file),
+          kind: fn ? "function" : "script", role: "definition", workflowId: flow.id, key: flow.id });
+        owner = this.symbols.get(key);
+      }
+      if (owner) {
+        owner.bodyWorkflowId = flow.id;
+        flow.ownerSymbolId = owner.id;
+        entry.symbolId ??= owner.id;
+        owners.set(flow.id, owner);
+      }
+      workflows.set(flow.id, flow);
+      for (const step of flow.steps) if (this.units.has(step.source.file)) step.span = this.span(step.source);
+      flow.entryNodeId = entry.id;
+      const outgoing = new Set(flow.edges.map(e => e.from));
+      flow.exitNodeIds = flow.steps.filter(s => !outgoing.has(s.id)).map(s => s.id);
+      for (const e of flow.edges) e.kind = !structural ? "control" : e.label === "contains" ? "contains" : "dependency";
+      if (structural && owner) this.structure(flow, owner.id);
+    }
+    const classFlows = flows.filter(flow => flow.id.startsWith("class:"));
+    for (const flow of classFlows) {
+      const classes = new Set<string>();
+      for (const step of flow.steps.slice(0, flow.ownedCount)) {
+        const owner = step.opens && owners.get(step.opens);
+        if (!owner) continue;
+        const parent = this.scopes.get(owner.scopeId)?.ownerSymbolId;
+        if (parent && types.has(this.kind(parent))) classes.add(parent);
+      }
+      if (classes.size === 1) {
+        flow.ownerSymbolId = [...classes][0];
+        owners.set(flow.id, this.symbols.get(flow.ownerSymbolId)!);
+      }
+    }
+    for (const flow of flows) {
+      if (flow.kind === "logic") continue;
+      for (const edge of flow.edges) edge.kind = edge.label === "calls" ? "call" : "dependency";
+      for (const step of flow.steps) {
+        const owner = step.opens && owners.get(step.opens);
+        if (owner) step.symbolId ??= owner.id;
+      }
+    }
+    const sourceUnits = [...this.units.values()];
+    if (classFlows.length) projectClassMembers(classFlows, this.symbols, id => this.scopes.get(id)?.ownerSymbolId,
+      new Map(sourceUnits.map(unit => [unit.id, unit.path])));
+    const references = this.attach(workflows);
+    for (const note of diagnostics) {
+      const unit = this.units.get(note.split(":")[0]);
+      if (unit && /syntax error|skipped|limit reached|parser failed/i.test(note)) unit.coverage = "partial";
+    }
+    return { schemaVersion: semanticVersion, sourceUnits, modules: [...this.modules.values()],
+      scopes: [...this.scopes.values()], symbols: [...this.symbols.values()], references };
+  }
+
+  private structure(flow: Flow, owner: string) {
+    const parents = new Map(flow.edges.filter(e => e.label === "contains").map(e => [e.to, e.from]));
+    const scopes = new Map<string, string>();
+    for (const step of flow.steps) {
+      const { language } = flow.scope!;
+      const element = (language === "html" || language === "xml") && step.label.startsWith("<");
+      const selector = language === "css" && step.kind !== "entry";
+      if ((!element && !selector) || !this.files.has(step.source.file)) continue;
+      const scopeId = scopes.get(parents.get(step.id) ?? "") ?? this.scope(owner);
+      step.symbolId = this.declare({ ...step.source, scopeId, kind: element ? "element" : "selector", name: step.label });
+      if (element) scopes.set(step.id, this.scope(step.symbolId));
+    }
+  }
+
+  private attach(workflows: Map<string, Flow>) {
+    const references: SymbolUse[] = [];
+    const byFlow = new Map<Flow, SymbolUse[]>();
+    for (const use of this.pending) {
+      // Keep the exact span, but don't repeatedly copy entire call chains or
+      // embedded argument literals into every intermediate member reference.
+      const text = this.file(use.file);
+      const raw = use.end - use.start <= 320 ? text.slice(use.start, use.end) : "";
+      const name = raw && !/\/[/*]|[(`].*["'`]/s.test(raw) ? raw : "‹expression›";
+      const symbolId = this.resolve(use);
+      const ref: SymbolUse = { name, mode: use.mode, ...(symbolId && { symbolId }), reference: this.span(use), scopeId: use.scopeId };
+      if (use.call) ref.call = true;
+      references.push(ref);
+      let scope = this.scopes.get(use.scopeId);
+      while (scope) {
+        const owner = scope.ownerSymbolId ? this.symbols.get(scope.ownerSymbolId) : undefined;
+        if (owner && (owner.bodyWorkflowId || callable.has(owner.kind))) {
+          const flow = owner.bodyWorkflowId && workflows.get(owner.bodyWorkflowId);
+          if (flow && flow.steps[0].source.file === use.file) {
+            ref.workflowId = flow.id;
+            if (!byFlow.has(flow)) byFlow.set(flow, []);
+            byFlow.get(flow)!.push(ref);
+          }
+          break;
+        }
+        scope = scope.parentScopeId ? this.scopes.get(scope.parentScopeId) : undefined;
+      }
+    }
+    // Sweep ordered spans rather than comparing every reference to every step.
+    for (const [flow, uses] of byFlow) {
+      const steps = flow.steps.filter(s => s.kind !== "entry" && s.label !== "End")
+        .sort((a, b) => a.source.start - b.source.start || b.source.end - a.source.end);
+      const stack: Step[] = [];
+      let i = 0;
+      for (const ref of uses.sort((a, b) => a.reference.start - b.reference.start)) {
+        const { start, end } = ref.reference;
+        while (i < steps.length && steps[i].source.start <= start) stack.push(steps[i++]);
+        while (stack.length && stack.at(-1)!.source.end <= start) stack.pop();
+        const step = stack.findLast(s => s.source.end >= end);
+        if (!step) continue;
+        ref.stepId = step.id;
+        if (ref.mode !== "write") (step.reads ??= []).push(ref);
+        if (ref.mode !== "read") (step.writes ??= []).push(ref);
+      }
+    }
+    return references;
+  }
+}
+
+// Field initializers have no callable body. Attach these uses to selectable
+// class rows only for navigation and Chat; do not invent exported workflows.
+export function diagramUses(flows: Flow[], references: SymbolUse[]) {
+  if (!references.some(r => !r.workflowId)) return references;
+  const rows = new Map<string, { span: SymbolSpan; workflowId: string; stepId: string }[]>();
+  for (const flow of flows) {
+    if (!flow.classDiagram) continue;
+    for (const step of flow.steps.slice(0, flow.ownedCount)) {
+      if (!step.span || step.opens) continue;
+      const unit = step.span.sourceUnitId;
+      if (!rows.has(unit)) rows.set(unit, []);
+      rows.get(unit)!.push({ span: step.span, workflowId: flow.id, stepId: step.id });
+    }
+  }
+  if (!rows.size) return references;
+  for (const list of rows.values()) list.sort((a, b) => a.span.start - b.span.start);
+  return references.map(ref => {
+    if (ref.workflowId) return ref;
+    const { sourceUnitId, start, end } = ref.reference;
+    const row = rows.get(sourceUnitId)?.findLast(r => r.span.start <= start && r.span.end >= end);
+    return row ? { ...ref, workflowId: row.workflowId, stepId: row.stepId } : ref;
+  });
+}
+
+// Export only parser facts, never editable values, layouts, provider settings
+// or temporary Chat diagrams. A focused view follows IDs, not matching names.
+export function semanticDocument(snapshot: Snapshot, selected?: Flow) {
+  const index = snapshot.semantic!;
+  const flows = selected ? [selected] : snapshot.flows.filter(f => f.kind === "logic" && f.ownerSymbolId);
+  const uses = selected ? index.references.filter(r => r.workflowId === selected.id) : index.references;
+  const byStep = new Map<string, SymbolUse[]>();
+  for (const ref of uses) {
+    if (!ref.stepId) continue;
+    if (!byStep.has(ref.stepId)) byStep.set(ref.stepId, []);
+    byStep.get(ref.stepId)!.push(ref);
+  }
+  const workflows = flows.map(flow => ({
+    id: flow.id, name: flow.name, ownerSymbolId: flow.ownerSymbolId,
+    entryNodeId: flow.entryNodeId, exitNodeIds: flow.exitNodeIds,
+    nodes: flow.steps.map(({ id, kind, label, span, symbolId, opens }) => {
+      const refs = byStep.get(id) ?? [];
+      return { id, kind, label, symbolId, opens, source: span,
+        reads: refs.filter(r => r.mode !== "write"), writes: refs.filter(r => r.mode !== "read") };
+    }),
+    edges: flow.edges.map(({ id, kind, from, to, label }) => ({ id, kind, from, to, label })),
+  }));
+  const project = { id: snapshot.projectId, name: snapshot.project, revision: snapshot.revision, section: snapshot.section ?? "" };
+  // Uses without a step (e.g. initializers) are still part of the source model.
+  const references = uses.filter(r => !r.stepId);
+  if (!selected) return { ...index, project, references, workflows };
+
+  const symbols = new Map(index.symbols.map(s => [s.id, s]));
+  const scopes = new Map(index.scopes.map(s => [s.id, s]));
+  const keep = new Set<string>();
+  function include(id?: string | null) {
+    if (id) keep.add(id);
+  }
+  include(selected.ownerSymbolId);
+  for (const node of workflows[0].nodes) {
+    include(node.symbolId);
+    include(node.source?.sourceUnitId);
+  }
+  for (const use of uses) {
+    include(use.symbolId);
+    include(use.scopeId);
+    include(use.reference.sourceUnitId);
+  }
+  // Include unused parameters and locals too. Do not expand siblings or callees.
+  for (const scope of scopes.values()) if (scope.ownerSymbolId === selected.ownerSymbolId) include(scope.id);
+  for (const scope of scopes.values()) if (scope.kind === "block" && scope.parentScopeId && keep.has(scope.parentScopeId)) include(scope.id);
+  for (const symbol of symbols.values()) if (keep.has(symbol.scopeId)) include(symbol.id);
+  // Set iteration visits newly added IDs, stopping at the transitive closure.
+  for (const id of keep) {
+    const scope = scopes.get(id);
+    include(scope?.ownerSymbolId);
+    include(scope?.parentScopeId);
+    const symbol = symbols.get(id);
+    if (!symbol) continue;
+    include(symbol.scopeId);
+    for (const o of symbol.occurrences) include(o.source.sourceUnitId);
+    for (const p of symbol.signature?.parameters ?? []) include(p.symbolId);
+  }
+  const modules = subsetModules(index.modules, keep);
+  return { schemaVersion: index.schemaVersion, project, workflows, references, modules,
+    sourceUnits: index.sourceUnits.filter(s => keep.has(s.id)), scopes: index.scopes.filter(s => keep.has(s.id)),
+    symbols: index.symbols.filter(s => keep.has(s.id)) };
+}
+
+// Sections and focused workflows can only expose references to local units.
+export function subsetModules(modules: Module[], keep: Set<string>) {
+  const subset = (ids: string[]) => ids.filter(id => keep.has(id));
+  const result = modules.flatMap(m => {
+    const sourceUnitIds = subset(m.sourceUnitIds);
+    if (!sourceUnitIds.length) return [];
+    const item = { ...m, sourceUnitIds };
+    if (m.build?.origin === "declared" && m.build.symbolId && !keep.has(m.build.symbolId)) {
+      item.build = { system: m.build.system, origin: "declared" };
+    }
+    if (m.build?.origin === "configured") {
+      item.build = { ...m.build, generatedSourceUnitIds: subset(m.build.generatedSourceUnitIds),
+        compileGroups: m.build.compileGroups.flatMap(group => {
+          const local = subset(group.sourceUnitIds);
+          return local.length ? [{ ...group, sourceUnitIds: local }] : [];
+        }) };
+    }
+    return [item];
+  });
+  const ids = new Set(result.map(m => m.id));
+  for (const item of result) {
+    if (item.build?.origin === "configured") item.build.dependencyIds = item.build.dependencyIds.filter(id => ids.has(id));
+  }
+  return result;
+}

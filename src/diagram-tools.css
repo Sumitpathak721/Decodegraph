@@ -1,0 +1,35 @@
+.toolbar.diagram-tools {
+  container-type: inline-size;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.diagram-tools button {
+  min-height: 32px;
+  padding: 5px 8px;
+  gap: 5px;
+}
+.diagram-tools small {
+  margin-left: auto;
+  padding-inline: 6px;
+  font-size: 11px;
+}
+.diagram-tools [role="alert"] {
+  flex-basis: 100%;
+  color: var(--amber);
+  padding-inline: 6px;
+}
+
+@container (width < 710px) {
+  .diagram-tools button:last-of-type span { display: none; }
+}
+@container (width < 620px) {
+  .diagram-tools button span { display: none; }
+}
+@container (width < 480px) {
+  .diagram-tools small { flex-basis: 100%; }
+}
+@container (width < 320px) {
+  .diagram-tools button { padding-inline: 5px; }
+}

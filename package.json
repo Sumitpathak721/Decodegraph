@@ -1,0 +1,44 @@
+{
+  "name": "decodegraph",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.14"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "start": "tsx server/index.ts",
+    "mcp": "tsx server/mcp.ts",
+    "watch": "tsx server/index.ts --watch",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "^1.1.5",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@vscode/tree-sitter-wasm": "^0.3.1",
+    "@xyflow/react": "^12.10.0",
+    "css-select": "^7.0.0",
+    "diff": "^8.0.4",
+    "express": "^5.1.0",
+    "lucide-react": "^0.562.0",
+    "parse5": "^8.1.1",
+    "parse5-htmlparser2-tree-adapter": "^8.0.2",
+    "postcss": "^8.5.35",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "saxes": "^6.0.0",
+    "tree-sitter-wasms": "^0.1.13",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3",
+    "web-tree-sitter": "^0.25.10",
+    "zod": "^4.2.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.5",
+    "@types/node": "^22.19.0",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "vite": "^7.3.0"
+  }
+}

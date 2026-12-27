@@ -1,0 +1,175 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { analyze } from "../server/analyze.js";
+
+for (const { file, receiver, code } of [
+  {
+    file: "shop/price.py", receiver: "self",
+    code: `# 🧭
+class Price:
+    def __init__(self, memberPrice: int):
+        self.memberPrice: int = memberPrice
+    def update(self, memberPrice: int) -> int:
+        delta: int = memberPrice
+        self.memberPrice += delta
+        return self.memberPrice`,
+  },
+  {
+    file: "Price.java", receiver: "this",
+    code: `/* 🧭 */ package shop;
+class Price {
+    Price(int memberPrice) { this.memberPrice = memberPrice; }
+    int update(int memberPrice) {
+        int delta = memberPrice;
+        this.memberPrice += delta;
+        return this.memberPrice;
+    }
+    int memberPrice;
+}`,
+  },
+]) {
+  test(`${file}: receiver-qualified reads and writes link to the field, not the parameter`, () => {
+    const result = analyze(new Map([[file, code]]));
+    const { symbols, references, scopes } = result.semantic!;
+    const fields = symbols.filter(s => s.kind === "field" && s.name === "memberPrice");
+    assert.equal(fields.length, 1);
+    const [field] = fields;
+    assert.equal(field.type?.sourceText, "int");
+    assert.equal(scopes.find(s => s.id === field.scopeId)?.name, "Price");
+    const method = symbols.find(s => s.kind === "method" && s.name === "update")!;
+    assert.equal(method.signature?.returnType?.sourceText, "int");
+    const parameter = method.signature!.parameters.at(-1)!.symbolId;
+    assert.equal(symbols.find(s => s.id === parameter)?.type?.sourceText, "int");
+    const flow = result.flows.find(f => f.id === method.bodyWorkflowId)!;
+    const init = flow.steps.find(s => s.label.includes("= memberPrice"))!;
+    assert.ok(init.reads?.some(r => r.symbolId === parameter));
+    const local = symbols.find(s => s.kind === "local" && s.name === "delta")!;
+    assert.ok(init.writes?.some(r => r.symbolId === local.id));
+    const update = flow.steps.find(s => s.label.includes("+="))!;
+    assert.ok(update.reads?.some(r => r.symbolId === local.id));
+    assert.ok(update.reads?.some(r => r.symbolId === field.id));
+    assert.ok(update.writes?.some(r => r.symbolId === field.id));
+    const uses = references.filter(r => r.symbolId === field.id);
+    assert.deepEqual(uses.map(r => r.mode).sort(), ["both", "read", "write"]);
+    for (const { name, reference } of uses) {
+      assert.equal(name, `${receiver}.memberPrice`);
+      assert.equal(code.slice(reference.start, reference.end), name);
+    }
+  });
+}
+
+test("data-only classes, package membership and abstract signatures survive without workflows", () => {
+  const result = analyze(new Map([
+    ["shop/__init__.py", ""],
+    ["shop/models.py", "class Data:\n    amount: float\n"],
+    ["Item.java", "package shop.data; record Item(int count) {}"],
+    ["Store.java", "package shop.data; interface Store { Item get(String key); }"],
+  ]));
+  const { symbols, modules } = result.semantic!;
+  const pkg = modules.find(m => m.kind === "package" && m.name === "shop")!;
+  assert.ok(modules.some(m => m.kind === "submodule" && m.name === "shop.models" && m.parentId === pkg.id));
+  assert.equal(symbols.find(s => s.kind === "package" && s.name === "shop.data")?.occurrences.length, 2);
+  assert.ok(symbols.some(s => s.kind === "class" && s.name === "Data"));
+  assert.ok(symbols.some(s => s.kind === "field" && s.name === "amount" && s.type?.sourceText === "float"));
+  assert.ok(symbols.some(s => s.kind === "field" && s.name === "count" && s.type?.sourceText === "int"));
+  const get = symbols.find(s => s.kind === "method" && s.name === "get")!;
+  assert.equal(get.signature?.returnType?.sourceText, "Item");
+  assert.equal(get.signature?.parameters.length, 1);
+  assert.equal(get.bodyWorkflowId, undefined);
+});
+
+test("Python: method receivers are lexical, and unrelated attributes stay unresolved", () => {
+  const { symbols, references } = analyze(new Map([["price.py", `
+class Price:
+    value: int
+    def run(self, other):
+        self.value = other.value
+        calc = lambda n: self.value + n
+        shadow = lambda self: self.value
+        return value
+    @staticmethod
+    def unrelated(self):
+        return self.value
+`]])).semantic!;
+  const field = symbols.find(s => s.kind === "field" && s.name === "value")!;
+  assert.equal(symbols.filter(s => s.kind === "lambda").length, 2);
+  assert.equal(references.filter(r => r.symbolId === field.id).length, 2);
+  assert.equal(references.filter(r => r.name === "self.value" && !r.symbolId).length, 2);
+  assert.ok(references.some(r => r.name === "other.value" && !r.symbolId));
+  assert.ok(references.some(r => r.name === "value" && !r.symbolId));
+});
+
+test("Python: a later initializer declares an implicit field; indexed updates read the container", () => {
+  const { symbols, references } = analyze(new Map([["cart.py", `
+class Cart:
+    def add(self, index: int, delta: int = 1):
+        self.items[index] += delta
+    def __init__(self, items: list[int]):
+        self.items = items
+`]])).semantic!;
+  const field = symbols.find(s => s.kind === "field" && s.name === "items")!;
+  const init = symbols.find(s => s.kind === "constructor")!;
+  assert.equal(init.scopeId, field.scopeId);
+  assert.ok(init.bodyWorkflowId);
+  const param = symbols.find(s => s.id === init.signature!.parameters.at(-1)!.symbolId)!;
+  assert.equal(param.type?.sourceText, "list[int]");
+  assert.ok(references.some(r => r.name === "items" && r.symbolId === param.id));
+  assert.deepEqual(references.filter(r => r.symbolId === field.id).map(r => r.mode), ["read", "write"]);
+});
+
+test("decorators and annotations preserve names and order without arguments or false static receivers", () => {
+  const { symbols } = analyze(new Map([
+    ["cart.py", `@ui.register("hidden")
+class Cart:
+    @builtins.staticmethod
+    @ui.action("hidden")
+    def create(self, data: dict[str, list[int]]) -> int | None:
+        self.unrelated = data
+        return None`],
+    ["App.java", `@Deprecated class App { @api.Get("hidden") String load() { return ""; } }`],
+    ["a.ts", `@ui.component("hidden") class View {
+      @readonlyField items: Map<string, number[]>;
+      constructor(@Inject() public service: Service) {}
+      action: ((x: number) => string) | undefined;
+      dataList: readonly number[];
+      first: Foo[0];
+    }`],
+  ])).semantic!;
+  const get = (name: string) => symbols.find(s => s.name === name)!;
+  assert.deepEqual(get("Cart").decorators, ["ui.register"]);
+  assert.deepEqual(get("create").decorators, ["builtins.staticmethod", "ui.action"]);
+  assert.ok(!get("unrelated"));
+  assert.equal(get("data").type!.arguments![1].name, "list");
+  assert.equal(get("create").signature!.returnType!.normalized, "union");
+  assert.deepEqual(get("App").decorators, ["Deprecated"]);
+  assert.deepEqual(get("load").decorators, ["api.Get"]);
+  assert.deepEqual(get("View").decorators, ["ui.component"]);
+  assert.deepEqual(get("items").decorators, ["readonlyField"]);
+  assert.equal(get("items").type!.arguments![1].normalized, "array");
+  assert.equal(symbols.find(s => s.kind === "field" && s.name === "service")!.decorators, undefined);
+  assert.deepEqual(symbols.find(s => s.kind === "parameter" && s.name === "service")!.decorators, ["Inject"]);
+  assert.equal(get("action").type!.normalized, "union");
+  assert.equal(get("action").type!.arguments![0].normalized, "function");
+  assert.deepEqual(get("dataList").type!.qualifiers, ["readonly"]);
+  assert.equal(get("first").type!.normalized, "other");
+});
+
+test("Java: block locals shadow fields only inside their scope; lambda parameters stay distinct", () => {
+  const { symbols, references } = analyze(new Map([["A.java", `
+class A {
+    int count;
+    void change(A other) {
+        { int count = 1; count++; }
+        ++count;
+        other.count--;
+        F fn = count -> count + this.count;
+    }
+}`]])).semantic!;
+  const id = (kind: string) => symbols.find(s => s.kind === kind && s.name === "count")!.id;
+  assert.equal(symbols.find(s => s.kind === "lambda")?.signature?.parameters[0]?.symbolId, id("parameter"));
+  assert.ok(references.some(r => r.symbolId === id("local") && r.mode === "both"));
+  assert.ok(references.some(r => r.symbolId === id("field") && r.mode === "both"));
+  assert.ok(references.some(r => r.symbolId === id("parameter") && r.mode === "read"));
+  assert.ok(references.some(r => r.symbolId === id("field") && r.name === "this.count"));
+  assert.ok(references.some(r => !r.symbolId && r.name === "other.count" && r.mode === "both"));
+});

@@ -1,0 +1,32 @@
+.canvas .react-flow__node .block[data-change="modified"],
+.focus-view .focus-step[data-change="modified"] {
+  border: 3px solid #e6b400;
+}
+
+.canvas .react-flow__node .block[data-change="added"],
+.focus-view .focus-step[data-change="added"] {
+  border: 3px solid #219653;
+}
+
+.change-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border: 1px solid #e6b400;
+  border-radius: 5px;
+  font: 600 10px/1.4 system-ui, sans-serif;
+  color: #1b2a31;
+  vertical-align: middle;
+}
+.change-tag[data-change="added"] { border-color: #219653; }
+.tree details:has(.change-tag) > summary:not([aria-label])::after,
+.sections:has(.change-tag) > summary::after {
+  content: "";
+  display: inline-block;
+  margin-left: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e6b400;
+  vertical-align: middle;
+}

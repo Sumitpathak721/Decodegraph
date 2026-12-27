@@ -1,0 +1,133 @@
+.canvas .graph-foot, .canvas .focus-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.canvas .graph-foot small, .canvas .focus-row { flex: 1; }
+.canvas .focus-view > .focus-row { margin-top: 8px; }
+.canvas .focus-step[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--green); }
+.canvas button.graph-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: none;
+  border-radius: 5px;
+  background: var(--mint);
+  color: #006451;
+  font: 650 11px/16px system-ui, sans-serif;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+.canvas button.graph-open:hover { background: #c7f1e5; }
+
+/* Structural maps use a keyed tab and a square silhouette, distinct from
+   the action, condition and result cards of a control-flow graph. */
+.canvas .block[data-diagram], .canvas .focus-step[data-diagram] {
+  --tone: #275995;
+  --tint: #e9f2fd;
+  border-radius: 5px;
+  background: linear-gradient(to right, var(--tone) 4px, transparent 4px), white;
+  padding-left: 16px;
+}
+.canvas :is(.block, .focus-step):is([data-diagram="build"], [data-diagram="projects"]) {
+  --tone: #945314;
+  --tint: #fff1dc;
+}
+.canvas :is(.block, .focus-step)[data-diagram="cmake-api"] {
+  --tone: #68429b;
+  --tint: #f3ebfc;
+}
+.canvas :is(.block, .focus-step):is([data-diagram="directory"], [data-diagram="component"], [data-diagram="class"]) {
+  --tone: #006b65;
+  --tint: #e4f6f4;
+}
+.canvas .block[data-diagram].unknown { border-style: dashed; }
+.canvas .block[data-diagram] .block-meta { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.canvas .block[data-diagram] .block-title { font-family: var(--mono); font-size: 13px; }
+
+.class-canvas {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: clamp(12px, 4%, 36px);
+  background: radial-gradient(#cdd8db 1px, transparent 1px) center / 19px 19px;
+  container-type: inline-size;
+}
+.uml-class, .uml-adjacent {
+  margin: 0 auto;
+  max-width: 660px;
+  border: 1px solid #627c88;
+  border-radius: 7px;
+  background: white;
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+.uml-name {
+  padding: 12px;
+  border-radius: 6px 6px 0 0;
+  background: #e8f2fa;
+  text-align: center;
+  color: #224b6b;
+}
+.uml-name span { font: 12px var(--mono); }
+.uml-name strong { display: block; font: 700 19px/1.5 var(--mono); }
+.uml-name small { color: #436581; }
+.uml-class .uml-compartment, .uml-compartment + .uml-compartment { border-top: 1px solid #78909b; }
+.uml-compartment { padding: 8px; }
+.uml-compartment h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 2px 8px 6px;
+  color: #435d6a;
+  font: 700 11px/16px system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .07em;
+}
+.uml-compartment h3 span { border-radius: 4px; padding: 0 5px; background: #edf2f6; }
+.uml-compartment > small { display: block; padding: 4px 8px; }
+.uml-row { display: flex; align-items: center; gap: 6px; border-radius: 5px; padding-right: 6px; }
+.uml-row > :first-child, .uml-link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  padding: 8px;
+  cursor: pointer;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: #1b384a;
+  text-align: left;
+  font: inherit;
+}
+.uml-row code, .uml-link code { font: 13px/1.55 var(--mono); overflow-wrap: anywhere; }
+.uml-row small { margin-left: auto; font: 11px var(--mono); white-space: nowrap; }
+.uml-row:hover, .uml-link:hover { background: #f1f6fa; }
+.uml-row:has([aria-pressed="true"]), .uml-link[aria-pressed="true"] {
+  background: var(--mint);
+  box-shadow: inset 0 0 0 1px var(--green);
+}
+.uml-row[data-change="modified"] { border-left: 3px solid #e6b400; }
+.uml-row[data-change="added"] { border-left: 3px solid #219653; }
+.uml-adjacent { margin-top: 18px; border-color: #c5d4db; }
+.uml-adjacent.uml-compartment { box-sizing: border-box; max-width: 662px; }
+.uml-link {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) minmax(70px, 22%) minmax(0, 1fr) auto;
+}
+.uml-link span { display: flex; align-items: center; justify-content: center; gap: 4px; color: #28559f; font-size: 12px; }
+.uml-link[data-external="true"] :is(span, small) { color: #694198; }
+@container (width < 415px) {
+  .uml-link { grid-template-columns: minmax(0, 1fr) auto; }
+  .uml-link :is(code, span) { grid-column: 1; justify-content: flex-start; }
+  .uml-link small { grid-area: 1 / 2; }
+  .uml-row small { display: none; }
+  .uml-row > :first-child { flex-wrap: wrap; }
+  .uml-row .change-tag { margin: 0; }
+}
