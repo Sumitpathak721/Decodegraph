@@ -38,7 +38,7 @@ async function directory(projectId: string) {
     if (git) return;
     if (path === dirname(path)) break;
   }
-  const dir = join(base, `decodify-cache-${uid}`);
+  const dir = join(base, `decodegraph-cache-${uid}`);
   await fs.mkdir(dir, { mode: 0o700 }).catch(error => {
     if (error.code !== "EEXIST") throw error;
   });

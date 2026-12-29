@@ -881,7 +881,7 @@ function App() {
   const scanNotes = snapshot.diagnostics.map((d, i) => <p key={i}>{d}</p>);
   return <>
     <header>
-      <strong className="brand"><Workflow size={28}/>decodify</strong>
+      <strong className="brand"><Workflow size={28}/>decodegraph</strong>
       <button title="Toggle explorer" aria-label="Toggle explorer" aria-expanded={left} aria-controls="explorer" onClick={() => togglePanel("left")}><PanelLeft size={17}/></button>
       <span className="project"><Layers size={16}/>Components · {snapshot.project}</span>
       <div className="spacer"/>

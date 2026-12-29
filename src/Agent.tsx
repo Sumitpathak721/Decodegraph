@@ -65,14 +65,14 @@ export function Conversation({ revision, context, section, subject, online, disa
     <div className="messages" ref={log} role="log" aria-label="Conversation"
       onScroll={({ currentTarget: el }) => { atEnd.current = el.scrollHeight - el.clientHeight - el.scrollTop < 10; }}>
       {!turns.length && !asking && <div className="welcome">
-        <Sparkles size={23}/><h2>Ask decodify</h2>
+        <Sparkles size={23}/><h2>Ask decodegraph</h2>
         <p>Explore this flow or find another one. Answers link back to the steps behind them.</p>
         {["What happens in this flow?", "What could stop this action?", "Which workflows use this step?"].map(q =>
           <button className="wide" disabled={disabled} key={q} onClick={() => void send(q)}>{q}</button>)}
       </div>}
       {turns.map(turn => <article key={turn.id}>
         <p className="bubble">{turn.question}</p>
-        <strong><Sparkles size={14}/> decodify</strong>
+        <strong><Sparkles size={14}/> decodegraph</strong>
         <AnswerText text={turn.answer} grow={scrollToEnd}/>
         {turn.uncertain && <small>{turn.fallback ? "Search results only" : "Contains inferred or incomplete connections"}</small>}
         {!!turn.hits.length && <details className="citations" open={turn.fallback || referenceRequest.test(turn.question)}>
@@ -87,7 +87,7 @@ export function Conversation({ revision, context, section, subject, online, disa
       {error && <p role="alert">{error}</p>}
     </div>
     <form onSubmit={e => {e.preventDefault(); void send(text.trim());}}>
-      <textarea aria-label="Ask decodify" placeholder="Ask about the code…" rows={2} maxLength={1000} value={text}
+      <textarea aria-label="Ask decodegraph" placeholder="Ask about the code…" rows={2} maxLength={1000} value={text}
         onChange={e => setText(e.target.value)}
         onKeyDown={e => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text.trim()); }

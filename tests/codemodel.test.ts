@@ -11,7 +11,7 @@ import { semanticDocument } from "../server/semantics.js";
 import { sourceTarget } from "../shared.js";
 
 async function fixture(t: TestContext) {
-  const temp = await fs.mkdtemp(join(await fs.realpath(tmpdir()), "decodify-cmake-"));
+  const temp = await fs.mkdtemp(join(await fs.realpath(tmpdir()), "decodegraph-cmake-"));
   t.after(() => fs.rm(temp, { recursive: true, force: true }));
   const root = join(temp, "source"), build = join(temp, "build");
   const reply = join(build, ".cmake/api/v1/reply");
@@ -120,7 +120,7 @@ test("section cache applies the latest build membership without leaking other se
   assert.ok(!next.semantic!.modules.some(m => m.name === "Core"));
 });
 
-test("real CMake File API maps globbed sources and target dependencies", { skip: process.env.decodify_TEST_CMAKE !== "1" }, async t => {
+test("real CMake File API maps globbed sources and target dependencies", { skip: process.env.decodegraph_TEST_CMAKE !== "1" }, async t => {
   const { root, build, reply } = await fixture(t);
   await fs.rm(reply, { recursive: true });
   const query = join(build, ".cmake/api/v1/query");

@@ -166,7 +166,7 @@ export async function commit(root: string, before: Files, changed: Files): Promi
   const staged: { path: string; old: string; next: string; temp: string; backup: string; mode: number }[] = [];
 
   async function stage(path: string, text: string, mode: number) {
-    const temp = join(dirname(path), `.decodify-${randomUUID()}.tmp`);
+    const temp = join(dirname(path), `.decodegraph-${randomUUID()}.tmp`);
     const handle = await fs.open(temp, "wx", 0o600);
     temps.add(temp);
     try {
@@ -209,7 +209,7 @@ export async function commit(root: string, before: Files, changed: Files): Promi
       }
       temps.delete(backup);
     }
-    if (failures.length) throw new AggregateError([error, ...failures], "Sync failed; rollback incomplete. Check .decodify-*.tmp backups.");
+    if (failures.length) throw new AggregateError([error, ...failures], "Sync failed; rollback incomplete. Check .decodegraph-*.tmp backups.");
     throw error;
   } finally {
     await Promise.all([...temps].map(temp => fs.unlink(temp)));

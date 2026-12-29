@@ -1,5 +1,5 @@
 {
-  "name": "@sumitpathak721/decodify",
+  "name": "decodegraph",
   "version": "0.1.0",
   "description": "Turn source code into a visual representation of its structure and flow.",
   "keywords": [
@@ -12,18 +12,18 @@
   ],
   "author": "Sumitpathak721",
   "license": "MIT",
-  "homepage": "https://github.com/Sumitpathak721/Decodify#readme",
+  "homepage": "https://github.com/Sumitpathak721/decodegraph#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Sumitpathak721/Decodify.git"
+    "url": "https://github.com/Sumitpathak721/decodegraph.git"
   },
   "type": "module",
   "engines": {
     "node": ">=22.14"
   },
   "bin": {
-    "decodify": "./dist-server/server/index.ts",
-    "decodify-mcp": "./dist-server/server/mcp.ts"
+    "decodegraph": "./dist-server/server/index.ts",
+    "decodegraph-mcp": "./dist-server/server/mcp.ts"
   },
   "files": [
     "dist",

@@ -1,6 +1,6 @@
-# Decodify
+# DecodeGraph
 
-Decodify turns a source folder into diagrams you can click through: dependencies, components, classes, user action traces and the logic inside each method. It runs on your machine, reads saved files and never executes your project.
+DecodeGraph turns a source folder into diagrams you can click through: dependencies, components, classes, user action traces and the logic inside each method. It runs on your machine, reads saved files and never executes your project.
 
 - [What you can use it for](#what-you-can-use-it-for)
 - [Supported languages](#supported-languages)
@@ -25,7 +25,7 @@ Decodify turns a source folder into diagrams you can click through: dependencies
 | Ask questions about the code in plain language | **Chat** (optional model agent) |
 | Give another AI tool or script a map of the project | MCP server, Graph API or semantic index export |
 
-Decodify shows **static evidence**. It is not a debugger, compiler or runtime trace, so a connection on a diagram does not prove that the code ran.
+Decodegraph shows **static evidence**. It is not a debugger, compiler or runtime trace, so a connection on a diagram does not prove that the code ran.
 
 ## Supported languages
 
@@ -50,7 +50,7 @@ You need **Node.js 22.14 or later** and npm. These are optional:
 - **Ollama** or an **OpenAI API key**, only for Chat.
 - **CMake**, only for **Configured targets**.
 
-From the decodify folder:
+From the decodegraph folder:
 
 ```sh
 npm ci
@@ -76,7 +76,7 @@ Settings are command-line options and environment variables, read at startup. Re
 
 | Option | Default | Meaning |
 |---|---|---|
-| `[project]` | `example/` | Folder to analyze. Relative paths start at the decodify folder. It cannot be a symlink. |
+| `[project]` | `example/` | Folder to analyze. Relative paths start at the decodegraph folder. It cannot be a symlink. |
 | `--port <number>` | `3849` | Port on `127.0.0.1`. |
 | `--watch` | off | Refresh when files change. `npm run watch` sets it for you. |
 | `--build-dir <path>` | none | Existing CMake build folder to read configured targets from. |
@@ -109,7 +109,7 @@ ollama serve    # skip if Ollama is already running
 npm start -- "/path/to/project" --provider ollama
 ```
 
-decodify connects to Ollama on `127.0.0.1:11434`. Choose another installed model that supports structured output with `--model`. For offline use, pick a local model and disable cloud access in Ollama.
+Decodegraph connects to Ollama on `127.0.0.1:11434`. Choose another installed model that supports structured output with `--model`. For offline use, pick a local model and disable cloud access in Ollama.
 
 ### OpenAI
 
@@ -118,13 +118,13 @@ export OPENAI_API_KEY="..."
 npm start -- "/path/to/project" --provider openai --model gpt-4.1-mini
 ```
 
-The model must support Chat Completions with strict JSON Schema. decodify calls only `https://api.openai.com/v1/chat/completions` with `store: false`, asks you to confirm before sending, and never switches providers on its own.
+The model must support Chat Completions with strict JSON Schema. decodegraph calls only `https://api.openai.com/v1/chat/completions` with `store: false`, asks you to confirm before sending, and never switches providers on its own.
 
 **Privacy:** Chat sends source-derived data to the provider you chose. Labels can contain proprietary code, names and literal values. Use OpenAI only if your project allows sharing that data. Provider retention policies and charges may apply.
 
 ### CMake targets
 
-Decodify reads an existing CMake **codemodel-v2** reply. It never runs CMake itself.
+Decodegraph reads an existing CMake **codemodel-v2** reply. It never runs CMake itself.
 
 ```sh
 npm run watch -- "/path/to/source" --build-dir "/path/to/build" --port 3850
@@ -134,7 +134,7 @@ See [how to generate the reply](docs/semantic-index.md#configure-cmake).
 
 ## Commands
 
-Run these from the decodify folder. Keep the `--` before your own arguments.
+Run these from the decodegraph folder. Keep the `--` before your own arguments.
 
 | Command | What it does |
 |---|---|
@@ -144,7 +144,7 @@ Run these from the decodify folder. Keep the `--` before your own arguments.
 | `npm run watch -- [project] [options]` | Start the app and refresh on file changes. |
 | `npm run --silent mcp -- <project> [--build-dir <path>]` | Start the read-only MCP server over stdio. |
 | `npm test` | Run the tests. |
-| `decodify_TEST_CMAKE=1 npm test` | Also test against a real CMake configure of a small temporary fixture. |
+| `decodegraph_TEST_CMAKE=1 npm test` | Also test against a real CMake configure of a small temporary fixture. |
 
 ### MCP server
 
@@ -153,9 +153,9 @@ Add this to your MCP client's configuration to let it query the graph. The MCP t
 ```json
 {
   "mcpServers": {
-    "decodify": {
+    "decodegraph": {
       "command": "npm",
-      "args": ["run", "--silent", "--prefix", "/absolute/path/to/decodify", "mcp", "--", "/absolute/path/to/project"]
+      "args": ["run", "--silent", "--prefix", "/absolute/path/to/decodegraph", "mcp", "--", "/absolute/path/to/project"]
     }
   }
 }
@@ -181,7 +181,7 @@ A symbol is an exact name, a flow ID or a `{ section, flowId, stepId? }` locatio
 
 ### HTTP API
 
-All routes are loopback only and need the header `X-decodify: 1`. POST requests also need a matching `Origin` and `Content-Type: application/json`.
+All routes are loopback only and need the header `X-decodegraph: 1`. POST requests also need a matching `Origin` and `Content-Type: application/json`.
 
 | Route | Purpose |
 |---|---|
@@ -232,7 +232,7 @@ Edit values in **Details**, review them with **Sync**, then **Sync to code**. Ca
 - **JS/TS:** strings, booleans, non-negative decimals, comparisons and branch swaps. You can also add a call to, or remove a standalone call of, a parameterless top-level function in the same file.
 - **Python, C++ and Java:** plain integers from `0` to `2147483647` in direct returns or simple comparisons with an identifier.
 
-**Before syncing**, commit or back up your work and pause autosave and formatters. Writes are not atomic across files and rollback is best effort. If a rollback is incomplete, check the affected files and `.decodify-*.tmp` backups. Then run your project's build and tests.
+**Before syncing**, commit or back up your work and pause autosave and formatters. Writes are not atomic across files and rollback is best effort. If a rollback is incomplete, check the affected files and `.decodegraph-*.tmp` backups. Then run your project's build and tests.
 
 ### Customize a diagram
 
@@ -240,7 +240,7 @@ Edit values in **Details**, review them with **Sync**, then **Sync to code**. Ca
 
 ### Change highlighting
 
-Yellow borders mark edits and green borders mark additions, compared with the last Git commit when there is one. Without Git history, decodify compares with earlier scans, so a first scan cannot show older edits.
+Yellow borders mark edits and green borders mark additions, compared with the last Git commit when there is one. Without Git history, decodegraph compares with earlier scans, so a first scan cannot show older edits.
 
 ### Semantic index
 
@@ -254,7 +254,7 @@ Yellow borders mark edits and green borders mark additions, compared with the la
 - Diagrams over 150 steps or 300 edges are shown as a list with direct connections.
 - The scanner accepts up to 20,000 source files and 128 MiB, plus a separate budget for XML (20,000 files, 1 GiB uncompressed, 128 MiB stored).
 - It skips files over 512 KiB, binary files, unsupported encodings, symlinks, hidden entries, TypeScript declaration files, minified, bundled and generated files, and folders such as `node_modules`, `vendor`, `dist` and `build` (the exact name `Build` is kept). It honors part of `.gitignore`.
-- Analysis is cached in `decodify-cache-<uid>/` under the system temporary folder, not in your project. The cache can contain source text and expires after seven days.
+- Analysis is cached in `decodegraph-cache-<uid>/` under the system temporary folder, not in your project. The cache can contain source text and expires after seven days.
 
 ### Read-only source formats
 

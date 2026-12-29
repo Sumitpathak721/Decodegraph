@@ -243,7 +243,7 @@ function Surface({ flow, project, draft, selection, select, open, title, remove,
   const diagram = diagramKind(flow);
   const sideways = useMemo(() => horizontal(flow), [flow]);
   const story = flow.id.startsWith("story:");
-  const key = story ? undefined : `decodify:layout:1:${project}:${flow.id}:${flow.name}`;
+  const key = story ? undefined : `decodegraph:layout:1:${project}:${flow.id}:${flow.name}`;
   const [stored, setStored] = useState(() => key ? restored(flow, key) : layout(flow));
   const positions = useMemo(() => withNewSteps(stored, flow.steps), [stored, flow.steps]);
   const previousSteps = useRef(flow.steps);
