@@ -1,6 +1,10 @@
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
+
+export const packageRoot = basename(resolve(import.meta.dirname, "..")) === "dist-server"
+  ? resolve(import.meta.dirname, "..", "..")
+  : resolve(import.meta.dirname, "..");
 
 const directory = z.string().min(1).max(4096).regex(/^[^\0\r\n]+$/).transform(path => resolve(path));
 const port = z.string().regex(/^[1-9]\d{0,4}$/).transform(Number).pipe(z.number().max(65535));

@@ -14,10 +14,10 @@ import { ask } from "../server/story.js";
 import { questionScope, type NodeReferences, type Snapshot } from "../shared.js";
 
 const source = "\uFEFF// 🧭 private comment\r\nexport function price(n: number) { if (n >= 2) return 'yes'; return 'no'; }\r\n";
-const header = { "X-DecodeGraph": "1" };
+const header = { "X-decodify": "1" };
 
 async function fixture(t: TestContext, chat?: typeof fetch) {
-  const temp = await fs.mkdtemp(join(tmpdir(), "decodegraph-api-"));
+  const temp = await fs.mkdtemp(join(tmpdir(), "decodify-api-"));
   const root = join(temp, "app");
   const file = join(root, "src", "price.ts");
   const other = join(root, "other.js");

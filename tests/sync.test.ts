@@ -97,7 +97,7 @@ test("checks every changed file, including nested JSX files, before returning a 
 });
 
 async function fixture(t: TestContext) {
-  const root = await fs.mkdtemp(join(tmpdir(), "decodegraph-sync-"));
+  const root = await fs.mkdtemp(join(tmpdir(), "decodify-sync-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const before: Files = new Map([["a.ts", "a();"], ["b.js", "b();"]]);
   for (const [file, text] of before) await fs.writeFile(join(root, file), text);

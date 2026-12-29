@@ -9,14 +9,14 @@ const posix = { skip: !process.geteuid };
 
 async function fixture(t: TestContext) {
   const previous = process.env.TMPDIR;
-  const temp = await fs.mkdtemp(join(tmpdir(), "decodegraph-test-"));
+  const temp = await fs.mkdtemp(join(tmpdir(), "decodify-test-"));
   process.env.TMPDIR = temp;
   t.after(async () => {
     if (previous === undefined) delete process.env.TMPDIR;
     else process.env.TMPDIR = previous;
     await fs.rm(temp, { recursive: true, force: true });
   });
-  return { temp, dir: join(temp, `decodegraph-cache-${process.geteuid?.()}`) };
+  return { temp, dir: join(temp, `decodify-cache-${process.geteuid?.()}`) };
 }
 
 test("reuses private disk results and separates arbitrary keys and projects", posix, async t => {

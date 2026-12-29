@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { openProject } from "../server/project.js";
 
 async function fixture(t: TestContext) {
-  const root = await fs.mkdtemp(join(tmpdir(), "decodegraph-git-"));
+  const root = await fs.mkdtemp(join(tmpdir(), "decodify-git-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const write = (path: string, text: string | Buffer) => fs.writeFile(join(root, path), text);
   const git = async (...args: string[]) => (await promisify(execFile)("git", [

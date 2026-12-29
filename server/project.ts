@@ -536,7 +536,7 @@ export async function openProject(directory: string, buildDir?: string) {
         await commit(root, files, changed);
       } catch (error) {
         if (error instanceof AggregateError) {
-          throw new ProjectError(500, "Rollback incomplete. Check .decodegraph-*.tmp backups.");
+          throw new ProjectError(500, "Rollback incomplete. Check .decodify-*.tmp backups.");
         }
         throw new ProjectError(409, "Sync failed. Check disk changes and permissions, then reload.");
       }

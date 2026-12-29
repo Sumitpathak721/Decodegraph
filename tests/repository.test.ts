@@ -10,7 +10,7 @@ import { compareSnapshot, markChanges } from "../src/changes.js";
 import type { Files, Language, Snapshot } from "../shared.js";
 
 async function fixture(t: TestContext, files: ReadonlyMap<string, string | Buffer>) {
-  const root = await fs.mkdtemp(join(tmpdir(), "decodegraph-repo-"));
+  const root = await fs.mkdtemp(join(tmpdir(), "decodify-repo-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   for (const [file, text] of files) {
     const path = join(root, file);
@@ -247,7 +247,7 @@ test("over 4 MiB: overview links IPC endpoints to read-only sections and rejects
   const address = server.address();
   assert.ok(address && typeof address === "object");
   const origin = `http://127.0.0.1:${address.port}`;
-  const headers = { "X-DecodeGraph": "1", Origin: origin, "Content-Type": "application/json" };
+  const headers = { "X-decodify": "1", Origin: origin, "Content-Type": "application/json" };
   const response = await fetch(`${origin}/api/project`, { headers });
   assert.equal(response.status, 200);
   const overview = await response.json() as Snapshot;

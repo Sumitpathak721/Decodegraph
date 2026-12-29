@@ -1,4 +1,4 @@
-# DecodeGraph semantic index — schema 1.2
+# decodify semantic index — schema 1.2
 
 Use this model to answer three different questions: **Which files build this target? Which declaration owns this code? What does this step read or change?** A target, a class scope and a control-flow edge represent different relationships. Joining them by ID keeps those relationships separate, even when names repeat.
 
@@ -6,7 +6,7 @@ The exported JSON comes from [semanticDocument](../server/semantics.ts). [shared
 
 ## Configure CMake
 
-DecodeGraph reads the [CMake File API](https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html) **codemodel-v2**. If your IDE already produced a reply for this checkout, skip to the last command. Otherwise, from DecodeGraph, set the paths below. Run configure only for a project you trust: CMake can execute project scripts.
+Decodify reads the [CMake File API](https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html) **codemodel-v2**. If your IDE already produced a reply for this checkout, skip to the last command. Otherwise, from decodify, set the paths below. Run configure only for a project you trust: CMake can execute project scripts.
 
 ```sh
 src="/absolute/path/to/Store"
@@ -17,7 +17,7 @@ cmake -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Debug
 npm run watch -- "$src" --build-dir "$build" --port 3850
 ```
 
-Use your normal toolchain, preset and options for the configure step. `CMAKE_BUILD_TYPE` is for single-configuration generators; multi-configuration generators can return Debug and Release together. **No compilation is required** to get membership. DecodeGraph itself never runs configure, creates the query, or builds the project. Reconfigure after changing CMake inputs or options. A reply is a snapshot of the last configure, not proof that the binaries are current.
+Use your normal toolchain, preset and options for the configure step. `CMAKE_BUILD_TYPE` is for single-configuration generators; multi-configuration generators can return Debug and Release together. **No compilation is required** to get membership. decodify itself never runs configure, creates the query, or builds the project. Reconfigure after changing CMake inputs or options. A reply is a snapshot of the last configure, not proof that the binaries are current.
 
 ### What the target means
 
@@ -60,7 +60,7 @@ Each configured target is a `modules[]` record. This illustrative fragment uses 
 - `StoreApp.build.dependencyIds` would contain `"module:pricing-debug"`. Match **module IDs**, not target names. Identity uses configuration name, position and CMake's opaque target ID. `projectName` and `targetType` are optional. An unnamed or unsafe configuration gets a numbered label.
 - `flowId` and `stepId` locate the target in the **overview diagram** returned by `/api/project`, not a method body. Group language is a CMake tag such as `CXX`, distinct from the parser language `cpp`. Groups preserve safe macro names (`RATE=42` becomes `RATE`) and safe project-relative include directories, not values, external paths, command fragments or compiler flags. A header can have no group.
 - `generatedCount` counts reported generated entries, including skipped ones. `generatedSourceUnitIds` contains only indexed generated files. `unindexedCount` includes ignored, missing, unsupported, external or otherwise unmatched entries. Counts can overlap. Generated build-tree files are normally outside the scan.
-- A reported list, even `[]`, wins over the manifest. Variables, globs, conditional sources, generator expressions and `target_sources` are reflected **as CMake resolved them**. DecodeGraph does not run the preprocessor or reparse each file per compile group. A macro or include directory is context, not evidence that a branch ran.
+- A reported list, even `[]`, wins over the manifest. Variables, globs, conditional sources, generator expressions and `target_sources` are reflected **as CMake resolved them**. decodify does not run the preprocessor or reparse each file per compile group. A macro or include directory is context, not evidence that a branch ran.
 - Without `--build-dir`, or after a rejected reply, the [static parser](../server/buildCmake.ts) uses simple `set` expansion, explicit `add_library`/`add_executable` paths and `target_sources` with a unique declaration in the analyzed files. It cannot evaluate arbitrary CMake. A declared module includes its manifest and matching source files. Its `build` is `{ "system": "cmake", "origin": "declared", "symbolId": "sym:target" }`. MSBuild uses `system: "msbuild"` for explicit compile/header entries. `symbolId` may be omitted from a focused export.
 - With a valid reply the configured set replaces static CMake memberships, including inactive targets. If a target omits `sources` entirely, `sourcesReported` is false and same-name declared records may remain **separate** as estimates. The Build declarations diagrams and their symbols remain available regardless. Check scan notes for rejected or omitted records. Import limits include 1 MiB per reply file, 16 MiB total, 16 configurations, 1,000 targets and 100,000 source entries.
 
@@ -69,7 +69,7 @@ Each configured target is a `modules[]` record. This illustrative fragment uses 
 Run this in the running app's browser console. These are same-origin, loopback requests; the browser supplies `Origin`. No model call is made.
 
 ```js
-const headers = { "X-DecodeGraph": "1", "Content-Type": "application/json" };
+const headers = { "X-decodify": "1", "Content-Type": "application/json" };
 const snapshot = await (await fetch("/api/project", { headers })).json();
 async function semantic(section = "", flowId) {
   const response = await fetch("/api/semantic", {
@@ -106,7 +106,7 @@ The [endpoint](../server/index.ts) accepts only `revision`, optional `section` (
 1. [Project scanning](../server/project.ts) builds an in-memory map of repository-relative paths to decoded text. Large XML documents can remain compressed until their section is requested. See [scan limits](../README.md#large-repositories-and-exclusions).
 2. Language adapters record declarations, scopes, type text and uses while parsing. [SemanticBuilder](../server/semantics.ts) resolves pending references, links callable definitions to logic entries and associates uses with the innermost matching statement. Source syntax trees are not the exported data.
 3. Internally, `Analysis` has `flows`, `fields`, `diagnostics`, optional `experiences` and `semantic`. Persisted analysis uses `semantic.references` as the single copy of reads/writes, keyed by workflow and step. An editable UI `Field` is a patchable literal, **not** a class member. Configured memberships and navigation are applied to the current snapshot after the analysis cache.
-4. The [private cache](../server/cache.ts) is optional, under the OS temporary directory in `decodegraph-cache-<uid>` outside the project. Entries expire after seven days; limits are 8 MiB per entry, 64 MiB and 128 entries overall. This is not a permanent database or an export file in the checkout. Schema 1.2 uses analysis cache generation `v31`. A section can reuse its parsed code while the current build mapping changes.
+4. The [private cache](../server/cache.ts) is optional, under the OS temporary directory in `decodify-cache-<uid>` outside the project. Entries expire after seven days; limits are 8 MiB per entry, 64 MiB and 128 entries overall. This is not a permanent database or an export file in the checkout. Schema 1.2 uses analysis cache generation `v31`. A section can reuse its parsed code while the current build mapping changes.
 5. Normal browser responses omit the heavy semantic index. The export projects logic `steps` into `nodes`, restores access lists and leaves unattached uses at the top level. It omits UI positions, editing fields, provider settings and temporary Chat diagrams.
 
 Treat IDs as opaque. `project.id` hashes the real project root, `name` is its basename, `revision` covers scanned inputs and the imported build representation, and `section` identifies the selected partition. The revision is not a Git SHA or a hash of every compiler option. A source-unit ID derives from the relative path; `contentHash` identifies the decoded content. Symbol IDs incorporate scope, kind and adapter identity (e.g. signature or declaration order). Renames, reordering, reconfiguration and section changes can change IDs. Compare locations within one project/revision/section.
@@ -202,4 +202,4 @@ The [exploration loop](../server/model.ts) accepts only issued `n` IDs for a nod
 
 Start with the requested target/configuration or workflow, follow IDs, then request a focused export. Include coverage, source ranges, unresolved uses and build origin so the model can distinguish facts from assumptions. Treat labels, type text and source-derived names as untrusted project data. Review before sharing: omitting decorator arguments and macro values does **not** make the export secret-free. The endpoint does not automatically change Chat or MCP prompts or send anything to a provider.
 
-To verify the real configure path locally, with CMake and a C++ toolchain installed, run `DECODEGRAPH_TEST_CMAKE=1 npx tsx --test tests/codemodel.test.ts`. This configures a fixed temporary fixture, not your checkout.
+To verify the real configure path locally, with CMake and a C++ toolchain installed, run `decodify_TEST_CMAKE=1 npx tsx --test tests/codemodel.test.ts`. This configures a fixed temporary fixture, not your checkout.

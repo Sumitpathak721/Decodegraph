@@ -57,7 +57,7 @@ export function pin(flow: Flow, section: string, stepId?: string) {
   return { section, flowId: flow.id, stepId, shape: fingerprint(flow) };
 }
 export function collections(projectId: string, update?: { name: string; items: Pin[] }) {
-  const key = `decodegraph:collections:1:${projectId}`;
+  const key = `decodify:collections:1:${projectId}`;
   const raw = localStorage.getItem(key) ?? "[]";
   if (raw.length > maxSize) throw new Error("Canvas storage is full.");
   const current = z.array(collection).max(24).parse(JSON.parse(raw));
@@ -93,7 +93,7 @@ export function applyDiagram(base: Flow, edits: readonly DiagramEdit[]): Flow {
 // each other even before React renders the next snapshot.
 export function createDiagram(base: Flow | undefined, projectId: string | undefined,
   storage: StorageAccess = () => localStorage) {
-  const key = base && projectId ? `decodegraph:diagram:1:${JSON.stringify([projectId, base.id])}` : undefined;
+  const key = base && projectId ? `decodify:diagram:1:${JSON.stringify([projectId, base.id])}` : undefined;
   const shape = base && fingerprint(base);
   const listeners = new Set<() => void>();
   const unavailable = "Diagram storage unavailable. Changes may be lost when switching views or reloading.";
