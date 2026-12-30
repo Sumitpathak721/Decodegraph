@@ -841,6 +841,9 @@ test("CLI resolves directories, accepts options on either side and rejects inval
   const expected = { directory, buildDir, watch: true, port: 3850 };
   assert.deepEqual(parseCli(["--watch", "../my repo", "--port", "3850", "--build-dir", "build"]), expected);
   assert.deepEqual(parseCli(["--build-dir", buildDir, "--port", "3850", directory, "--watch"]), expected);
+  assert.deepEqual(parseCli(["run", directory]), parseCli([directory]));
+  assert.deepEqual(parseCli(["run", directory, "--port", "3850", "--watch", "--build-dir", buildDir]), expected);
+  assert.deepEqual(parseCli(["watch", directory, "--port", "3850", "--build-dir", buildDir]), expected);
   assert.deepEqual(parseCli([directory, "--provider", "ollama"]),
     { ...parseCli([directory]), provider: "ollama", model: "qwen3-coder:30b" });
   assert.deepEqual(parseCli([directory, "--model", "org/local:7b"]),

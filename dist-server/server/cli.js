@@ -13,8 +13,9 @@ export function parseModelOptions(options) {
     return { provider, model };
 }
 export function parseCli(args) {
+    const command = args[0] === "run" || args[0] === "watch" ? args[0] : undefined;
     const { values, positionals, tokens } = parseArgs({
-        args, allowPositionals: true, tokens: true,
+        args: command ? args.slice(1) : args, allowPositionals: true, tokens: true,
         options: {
             watch: { type: "boolean" },
             port: { type: "string" },
@@ -29,9 +30,9 @@ export function parseCli(args) {
     }
     const model = values.provider !== undefined || values.model !== undefined ? parseModelOptions(values) : undefined;
     return {
-        directory: directory.parse(positionals[0] ?? resolve(import.meta.dirname, "../example")),
+        directory: directory.parse(positionals[0] ?? resolve(packageRoot, "example")),
         port: port.parse(values.port ?? "3849"),
-        watch: values.watch ?? false,
+        watch: (values.watch ?? false) || command === "watch",
         buildDir: directory.optional().parse(values["build-dir"]),
         ...model,
     };

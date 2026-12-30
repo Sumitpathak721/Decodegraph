@@ -22,8 +22,8 @@
     "node": ">=22.14"
   },
   "bin": {
-    "decodegraph": "./dist-server/server/index.ts",
-    "decodegraph-mcp": "./dist-server/server/mcp.ts"
+    "decodegraph": "./dist-server/server/index.js",
+    "decodegraph-mcp": "./dist-server/server/mcp.js"
   },
   "files": [
     "dist",

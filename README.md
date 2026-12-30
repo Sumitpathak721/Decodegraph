@@ -61,7 +61,7 @@ Or install locally in a project (`npm install decodegraph`) and prefix the comma
 Start DecodeGraph:
 
 ```sh
-decodegraph
+decodegraph run
 ```
 
 Open [http://127.0.0.1:3849](http://127.0.0.1:3849). With no folder given, it opens the bundled [sample](example/).
@@ -69,7 +69,7 @@ Open [http://127.0.0.1:3849](http://127.0.0.1:3849). With no folder given, it op
 To open your own project and refresh the diagrams as files change:
 
 ```sh
-decodegraph "/absolute/path/to/project" --watch --port 3850
+decodegraph watch "/absolute/path/to/project" --port 3850
 ```
 
 Then open [http://127.0.0.1:3850](http://127.0.0.1:3850). Stop the server with Ctrl+C.
@@ -101,10 +101,10 @@ Settings are command-line options and environment variables, read at startup. Re
 
 ```sh
 # Off (no model configured)
-decodegraph "/path/to/project" --watch --port 3850
+decodegraph watch "/path/to/project" --port 3850
 
 # On, with a local model
-decodegraph "/path/to/project" --watch --port 3850 --model qwen3-coder:30b
+decodegraph watch "/path/to/project" --port 3850 --model qwen3-coder:30b
 ```
 
 ### Local model with Ollama
@@ -112,7 +112,7 @@ decodegraph "/path/to/project" --watch --port 3850 --model qwen3-coder:30b
 ```sh
 ollama pull qwen3-coder:30b
 ollama serve    # skip if Ollama is already running
-decodegraph "/path/to/project" --provider ollama
+decodegraph run "/path/to/project" --provider ollama
 ```
 
 Decodegraph connects to Ollama on `127.0.0.1:11434`. Choose another installed model that supports structured output with `--model`. For offline use, pick a local model and disable cloud access in Ollama.
@@ -121,7 +121,7 @@ Decodegraph connects to Ollama on `127.0.0.1:11434`. Choose another installed mo
 
 ```sh
 export OPENAI_API_KEY="..."
-decodegraph "/path/to/project" --provider openai --model gpt-4.1-mini
+decodegraph run "/path/to/project" --provider openai --model gpt-4.1-mini
 ```
 
 The model must support Chat Completions with strict JSON Schema. decodegraph calls only `https://api.openai.com/v1/chat/completions` with `store: false`, asks you to confirm before sending, and never switches providers on its own.
@@ -133,7 +133,7 @@ The model must support Chat Completions with strict JSON Schema. decodegraph cal
 Decodegraph reads an existing CMake **codemodel-v2** reply. It never runs CMake itself.
 
 ```sh
-decodegraph "/path/to/source" --build-dir "/path/to/build" --watch --port 3850
+decodegraph watch "/path/to/source" --build-dir "/path/to/build" --port 3850
 ```
 
 See [how to generate the reply](docs/semantic-index.md#configure-cmake).
@@ -142,8 +142,8 @@ See [how to generate the reply](docs/semantic-index.md#configure-cmake).
 
 | Command | What it does |
 |---|---|
-| `decodegraph [project] [options]` | Start the app. Refresh with **Reload from disk**. |
-| `decodegraph [project] --watch [options]` | Start the app and refresh on file changes. |
+| `decodegraph run [project] [options]` | Start the app (default port `3849`). Refresh with **Reload from disk**. |
+| `decodegraph watch [project] [options]` | Start the app and refresh on file changes. |
 | `decodegraph-mcp <project> [--build-dir <path>]` | Start the read-only MCP server over stdio. |
 
 For local development from a git clone: `npm ci`, `npm run build`, `npm start -- [project] [options]`, `npm run watch -- [project] [options]`, and `npm test` (or `decodegraph_TEST_CMAKE=1 npm test`).
