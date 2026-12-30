@@ -50,12 +50,18 @@ You need **Node.js 22.14 or later** and npm. These are optional:
 - **Ollama** or an **OpenAI API key**, only for Chat.
 - **CMake**, only for **Configured targets**.
 
-From the decodegraph folder:
+Install from npm:
 
 ```sh
-npm ci
-npm run build
-npm start
+npm install -g decodegraph
+```
+
+Or install locally in a project (`npm install decodegraph`) and prefix the commands below with `npx`.
+
+Start DecodeGraph:
+
+```sh
+decodegraph
 ```
 
 Open [http://127.0.0.1:3849](http://127.0.0.1:3849). With no folder given, it opens the bundled [sample](example/).
@@ -63,7 +69,7 @@ Open [http://127.0.0.1:3849](http://127.0.0.1:3849). With no folder given, it op
 To open your own project and refresh the diagrams as files change:
 
 ```sh
-npm run watch -- "/absolute/path/to/project" --port 3850
+decodegraph "/absolute/path/to/project" --watch --port 3850
 ```
 
 Then open [http://127.0.0.1:3850](http://127.0.0.1:3850). Stop the server with Ctrl+C.
@@ -76,9 +82,9 @@ Settings are command-line options and environment variables, read at startup. Re
 
 | Option | Default | Meaning |
 |---|---|---|
-| `[project]` | `example/` | Folder to analyze. Relative paths start at the decodegraph folder. It cannot be a symlink. |
+| `[project]` | `example/` | Folder to analyze. Relative paths start at the current working directory. It cannot be a symlink. |
 | `--port <number>` | `3849` | Port on `127.0.0.1`. |
-| `--watch` | off | Refresh when files change. `npm run watch` sets it for you. |
+| `--watch` | off | Refresh when files change. |
 | `--build-dir <path>` | none | Existing CMake build folder to read configured targets from. |
 | `--provider <ollama\|openai>` | none | Model provider for Chat. Passing `--provider` or `--model` enables Chat. |
 | `--model <name>` | `qwen3-coder:30b` with `--provider ollama` | Model for Chat. Required for OpenAI. |
@@ -95,10 +101,10 @@ Settings are command-line options and environment variables, read at startup. Re
 
 ```sh
 # Off (no model configured)
-npm run watch -- "/path/to/project" --port 3850
+decodegraph "/path/to/project" --watch --port 3850
 
 # On, with a local model
-npm run watch -- "/path/to/project" --port 3850 --model qwen3-coder:30b
+decodegraph "/path/to/project" --watch --port 3850 --model qwen3-coder:30b
 ```
 
 ### Local model with Ollama
@@ -106,7 +112,7 @@ npm run watch -- "/path/to/project" --port 3850 --model qwen3-coder:30b
 ```sh
 ollama pull qwen3-coder:30b
 ollama serve    # skip if Ollama is already running
-npm start -- "/path/to/project" --provider ollama
+decodegraph "/path/to/project" --provider ollama
 ```
 
 Decodegraph connects to Ollama on `127.0.0.1:11434`. Choose another installed model that supports structured output with `--model`. For offline use, pick a local model and disable cloud access in Ollama.
@@ -115,7 +121,7 @@ Decodegraph connects to Ollama on `127.0.0.1:11434`. Choose another installed mo
 
 ```sh
 export OPENAI_API_KEY="..."
-npm start -- "/path/to/project" --provider openai --model gpt-4.1-mini
+decodegraph "/path/to/project" --provider openai --model gpt-4.1-mini
 ```
 
 The model must support Chat Completions with strict JSON Schema. decodegraph calls only `https://api.openai.com/v1/chat/completions` with `store: false`, asks you to confirm before sending, and never switches providers on its own.
@@ -127,24 +133,20 @@ The model must support Chat Completions with strict JSON Schema. decodegraph cal
 Decodegraph reads an existing CMake **codemodel-v2** reply. It never runs CMake itself.
 
 ```sh
-npm run watch -- "/path/to/source" --build-dir "/path/to/build" --port 3850
+decodegraph "/path/to/source" --build-dir "/path/to/build" --watch --port 3850
 ```
 
 See [how to generate the reply](docs/semantic-index.md#configure-cmake).
 
 ## Commands
 
-Run these from the decodegraph folder. Keep the `--` before your own arguments.
-
 | Command | What it does |
 |---|---|
-| `npm ci` | Install dependencies. |
-| `npm run build` | Type-check and build the UI into `dist/`. Run again after UI changes. |
-| `npm start -- [project] [options]` | Start the app. Refresh with **Reload from disk**. |
-| `npm run watch -- [project] [options]` | Start the app and refresh on file changes. |
-| `npm run --silent mcp -- <project> [--build-dir <path>]` | Start the read-only MCP server over stdio. |
-| `npm test` | Run the tests. |
-| `decodegraph_TEST_CMAKE=1 npm test` | Also test against a real CMake configure of a small temporary fixture. |
+| `decodegraph [project] [options]` | Start the app. Refresh with **Reload from disk**. |
+| `decodegraph [project] --watch [options]` | Start the app and refresh on file changes. |
+| `decodegraph-mcp <project> [--build-dir <path>]` | Start the read-only MCP server over stdio. |
+
+For local development from a git clone: `npm ci`, `npm run build`, `npm start -- [project] [options]`, `npm run watch -- [project] [options]`, and `npm test` (or `decodegraph_TEST_CMAKE=1 npm test`).
 
 ### MCP server
 
@@ -154,8 +156,8 @@ Add this to your MCP client's configuration to let it query the graph. The MCP t
 {
   "mcpServers": {
     "decodegraph": {
-      "command": "npm",
-      "args": ["run", "--silent", "--prefix", "/absolute/path/to/decodegraph", "mcp", "--", "/absolute/path/to/project"]
+      "command": "decodegraph-mcp",
+      "args": ["/absolute/path/to/project"]
     }
   }
 }
@@ -264,4 +266,4 @@ Yellow borders mark edits and green borders mark additions, compared with the la
 - **XML, XAML and XML plist:** element hierarchy only, without text or attribute values (up to 100 documents and 4,000 elements).
 - **HTML, CSS and EJS:** static structure and selector matching. Scripts are not run and templates are not rendered.
 
-Last updated: 2026-12-27
+Last updated: 2026-12-30
