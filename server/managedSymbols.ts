@@ -276,10 +276,19 @@ export function managedSymbols(b: SemanticBuilder, file: string, root: Node, lan
         return access(node, ctx, "read");
       case "keyword_argument":
         return visit(child("value"), ctx);
-      case "method_invocation":
-        visit(child("object"), ctx);
+      case "method_invocation": {
+        const object = child("object");
+        visit(object, ctx);
         visit(child("arguments"), ctx);
-        return;
+        // The method name is a call. Only bare names, `this`, and typed locals can
+        // bind; other receivers keep the name as unresolved, never a lexical match.
+        const method = child("name")!;
+        const use = { file, ...span(method), scopeId, mode: "read" as const, lookup: method.text, call: true as const };
+        if (!object) return b.access(use);
+        if (object.type === "this") return b.access({ ...use, member: true });
+        if (object.type === "identifier") return b.access({ ...use, member: true, via: object.text });
+        return b.access({ ...use, lookup: undefined });
+      }
     }
     for (const part of children(node)) visit(part, ctx);
   }

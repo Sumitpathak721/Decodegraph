@@ -8,7 +8,8 @@ type Site = { file: string; start: number; end: number };
 type Declaration = Site & Pick<CodeSymbol, "scopeId" | "name" | "kind" | "decorators"> & {
   key?: string; type?: string; returnType?: string; role?: "declaration" | "definition"; workflowId?: string;
 };
-type Access = Site & Pick<SymbolUse, "scopeId" | "mode" | "symbolId" | "call"> & { lookup?: string; member?: boolean };
+type Access = Site & Pick<SymbolUse, "scopeId" | "mode" | "symbolId" | "call"> & { lookup?: string; member?: boolean; via?: string };
+type Scoped = Pick<Access, "file" | "scopeId" | "start" | "member" | "call">;
 type Module = SemanticIndex["modules"][number];
 type Scope = SemanticIndex["scopes"][number];
 type Unit = SemanticIndex["sourceUnits"][number];
@@ -191,21 +192,37 @@ export class SemanticBuilder {
   private resolve(use: Access) {
     if (use.symbolId) return this.symbols.get(use.symbolId)?.id;
     if (!use.lookup) return;
+    return use.via ? this.receiverMember(use, use.via, use.lookup) : this.lookup(use, use.lookup);
+  }
+  // Searches the scopes visible from a use. Members search only the nearest class scope.
+  private lookup(use: Scoped, name: string) {
     const unit = this.units.get(use.file)!;
     let scope = this.scopes.get(use.scopeId);
     while (scope) {
       const isClass = types.has(scope.kind);
       if (use.member ? isClass : !(isClass && unit.language === "python")) {
-        const choices = this.bindings.get(scope.id)?.get(use.lookup);
+        const choices = this.bindings.get(scope.id)?.get(name);
         if (choices) {
-          const eligible = choices.filter(s => s.kind !== "local" || unit.language === "python" ||
-            s.occurrences.some(o => o.source.sourceUnitId === unit.id && o.source.start <= use.start));
+          const eligible = choices.filter(s => (!use.call || callable.has(s.kind)) && (s.kind !== "local"
+            || unit.language === "python" || s.occurrences.some(o => o.source.sourceUnitId === unit.id && o.source.start <= use.start)));
           if (eligible.length) return eligible.length === 1 ? eligible[0].id : undefined;
         }
         if (use.member) return;
       }
       scope = scope.parentScopeId ? this.scopes.get(scope.parentScopeId) : undefined;
     }
+  }
+  // `receiver.name()` binds through the receiver's declared class, so a same-named
+  // method elsewhere never matches. Unknown or generic types stay unresolved.
+  private receiverMember(use: Scoped, receiver: string, name: string) {
+    const scoped = { ...use, member: false, call: undefined };
+    const holder = this.lookup(scoped, receiver);
+    const type = holder ? this.symbols.get(holder)?.type : undefined;
+    const typeName = type?.normalized === "generic" ? type.name : type?.sourceText;
+    const owner = typeName && /^\w+$/.test(typeName) ? this.lookup(scoped, typeName) : undefined;
+    if (!owner || !types.has(this.symbols.get(owner)!.kind)) return;
+    const choices = this.bindings.get(`scope:${owner}`)?.get(name)?.filter(s => callable.has(s.kind));
+    return choices?.length === 1 ? choices[0].id : undefined;
   }
 
   finish(flows: Flow[], diagnostics: string[]): SemanticIndex {

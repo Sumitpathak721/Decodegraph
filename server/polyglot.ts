@@ -272,6 +272,18 @@ function callee(node: Node) {
   }
 }
 
+// Simple class name declared for a Java parameter or local; `var` and qualified types stay unknown.
+function declaredClass(node: Node, name: string) {
+  for (const n of descendants(node)) {
+    const declared = n.type === "formal_parameter" ? [n.childForFieldName("name")]
+      : n.type === "local_variable_declaration" ? n.childrenForFieldName("declarator").map(d => d?.childForFieldName("name"))
+      : [];
+    if (!declared.some(d => d?.text === name)) continue;
+    const type = n.childForFieldName("type")?.text.replace(/<.*$/s, "");
+    return type && type !== "var" && /^\w+$/.test(type) ? type : undefined;
+  }
+}
+
 // Produce lookup keys from innermost to outermost; never fall back to a
 // project-wide short name. A known overload set stops lookup at that scope.
 function candidates(fn: Definition, ref: string, shadowed?: Set<string>): string[] {
@@ -295,8 +307,11 @@ function candidates(fn: Definition, ref: string, shadowed?: Set<string>): string
   }
   if (member && receiver === "this") return [qualify(...containers, member)];
   if (language === "java") {
-    if (member) return shadowed?.has(receiver) ? [] : [qualify(ref)];
-    return [qualify(...containers, ref)];
+    if (!member) return [qualify(...containers, ref)];
+    if (!shadowed?.has(receiver)) return [qualify(ref)];
+    // A typed parameter or local calls a member of its declared class.
+    const type = declaredClass(fn.node, receiver);
+    return type ? [qualify(type, member)] : [];
   }
   if (shadowed?.has(receiver)) return [];
   const names = [];

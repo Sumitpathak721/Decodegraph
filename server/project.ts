@@ -493,7 +493,7 @@ export async function openProject(directory: string, buildDir?: string) {
       // Only cache read-only responses. Source spans and patches always come
       // from the freshly scanned files and the current analyzer.
       const cacheKey = selected ? revisionFor(projectId, input, { flows: [], diagnostics: [] }) : hash;
-      const result = edits ? compute() : await cached(projectId, `v31:${cacheKey}:${section}`, compute, validAnalysis);
+      const result = edits ? compute() : await cached(projectId, `v32:${cacheKey}:${section}`, compute, validAnalysis);
       function snapshot(data: Analysis, revision: string): Snapshot {
         // Section analyses are cached by source content. Apply the current
         // configuration afterwards, without mutating the cached declarations.

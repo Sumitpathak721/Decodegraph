@@ -154,6 +154,30 @@ class Cart:
   assert.equal(get("first").type!.normalized, "other");
 });
 
+test("Java: a method call on a typed local binds to the declared class member", () => {
+  const result = analyze(new Map([
+    ["LoginDto.java", "package app; class LoginDto { String getEmail() { return \"\"; } }"],
+    ["LoginService.java", `package app; class LoginService {
+    String check(LoginDto loginDto, Object other) {
+        String email = loginDto.getEmail();
+        return other.getEmail() + email;
+    }
+}`],
+  ]));
+  const { symbols, references } = result.semantic!;
+  const getEmail = symbols.find(s => s.kind === "method" && s.name === "getEmail")!;
+  const calls = references.filter(r => r.name === "getEmail");
+  const bound = calls.filter(r => r.symbolId === getEmail.id);
+  assert.equal(bound.length, 1);
+  assert.ok(bound[0].call);
+  assert.equal(calls.filter(r => !r.symbolId).length, 1);
+  const check = symbols.find(s => s.name === "check")!;
+  const flow = result.flows.find(f => f.id === check.bodyWorkflowId)!;
+  const step = flow.steps.find(s => s.label.includes("getEmail") && s.label.includes("email"))!;
+  assert.ok(step.reads?.some(r => r.symbolId === getEmail.id));
+  assert.ok(flow.steps.some(s => s.opens === getEmail.bodyWorkflowId));
+});
+
 test("Java: block locals shadow fields only inside their scope; lambda parameters stay distinct", () => {
   const { symbols, references } = analyze(new Map([["A.java", `
 class A {
