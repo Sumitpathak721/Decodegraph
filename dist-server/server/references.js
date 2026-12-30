@@ -78,6 +78,13 @@ function collect(snapshot, selections, result) {
         });
         groups.set(symbol.id, { section, symbolId: symbol.id, name: symbol.name, kind: symbol.kind, sites });
     }
+    // An interface method has no body; link the methods that implement it.
+    for (const symbol of index.symbols) {
+        for (const base of symbol.overrides ?? []) {
+            const { source } = symbol.occurrences.find(o => o.role === "definition") ?? symbol.occurrences[0];
+            groups.get(base)?.sites.push(site(source, "implementation", symbol.bodyWorkflowId ? { section, flowId: symbol.bodyWorkflowId } : undefined));
+        }
+    }
     for (const ref of uses) {
         if (!ref.symbolId)
             continue;

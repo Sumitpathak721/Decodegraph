@@ -20,7 +20,7 @@ const descriptions = {
 async function start() {
     const { directory, buildDir } = parseCli(process.argv.slice(2));
     const project = await openProject(directory, buildDir);
-    const server = new McpServer({ name: "decodify", version: "0.1.0" });
+    const server = new McpServer({ name: "decodegraph", version: "0.1.0" });
     for (const name of operation.options) {
         server.registerTool(name, {
             description: descriptions[name], inputSchema: queries[name],
@@ -41,6 +41,6 @@ async function start() {
     await server.connect(new StdioServerTransport());
 }
 start().catch(() => {
-    console.error("Unable to open decodify MCP. Specify a readable project directory.");
+    console.error("Unable to open decodegraph MCP. Specify a readable project directory.");
     process.exitCode = 1;
 });

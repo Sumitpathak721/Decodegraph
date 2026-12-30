@@ -53,7 +53,7 @@ function watchProject(directory, buildDir) {
                 // Keep .gitignore, directory renames and events without a filename.
                 // Watch the opted-in build tree separately, even under an excluded folder.
                 const head = file && /^\.git[\\/](?:HEAD|packed-refs|refs[\\/]heads[\\/].+)$/.test(file);
-                if (!head && file && /(^|[\\/])(?:\.git|node_modules|__pycache__|coverage|decodify-cache-\d+)(?:[\\/]|$)/i.test(file))
+                if (!head && file && /(^|[\\/])(?:\.git|node_modules|__pycache__|coverage|decodegraph-cache-\d+)(?:[\\/]|$)/i.test(file))
                     return;
                 // Match the scanner's exception for tracked CMake modules under Build/.
                 if (path !== buildDir && file && file.split(/[\\/]/).slice(0, -1).some(name => name !== "Build" && /^(?:dist|build|out|target|cmake-build-.*)$/i.test(name)))
@@ -73,7 +73,7 @@ function watchProject(directory, buildDir) {
         rawVersion: () => rawVersion,
         version() {
             if (controller.signal.aborted)
-                throw new ProjectError(503, "File watching stopped. Restart decodify.");
+                throw new ProjectError(503, "File watching stopped. Restart decodegraph.");
             return version;
         },
     };
@@ -114,8 +114,8 @@ export async function createApp(directory, fetcher = fetch, options = {}) {
     });
     app.use("/api", (req, res, next) => {
         res.set("Cache-Control", "no-store");
-        if (req.get("X-decodify") !== "1")
-            throw new ProjectError(403, "Missing decodify header.");
+        if (req.get("X-decodegraph") !== "1")
+            throw new ProjectError(403, "Missing decodegraph header.");
         if (req.method !== "GET" && req.method !== "POST")
             throw new ProjectError(405, "Method not allowed.");
         if (req.method === "POST" && !req.is("application/json"))
@@ -220,7 +220,7 @@ if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === imp
                 process.exitCode = 1;
             }
             else {
-                console.log(`decodify: http://127.0.0.1:${port}${options.watch ? " (watching)" : ""}${options.provider ? "" : " (agent off)"}`);
+                console.log(`decodegraph: http://127.0.0.1:${port}${options.watch ? " (watching)" : ""}${options.provider ? "" : " (agent off)"}`);
             }
         });
     }

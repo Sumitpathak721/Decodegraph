@@ -23,6 +23,11 @@ function declaredType(node, dimensions = node) {
     if (node.type === "catch_formal_parameter")
         return children(node).find(n => n.type === "catch_type")?.text;
 }
+function supertypes(node) {
+    const clauses = children(node).filter(n => ["argument_list", "superclass", "super_interfaces", "extends_interfaces"].includes(n.type));
+    return clauses.flatMap(children).flatMap(n => n.type.endsWith("type_list") ? children(n) : [n])
+        .filter(n => n.type !== "keyword_argument").map(n => n.text);
+}
 function parameters(list) {
     if (!list)
         return [];
@@ -110,7 +115,8 @@ export function managedSymbols(b, file, root, language) {
             const owner = global ? moduleScope : scopeId;
             let symbolId;
             if (binding && !ctx.nonlocals?.has(name)) {
-                const kind = global || ctx.kind === "module" ? "variable" : ctx.kind === "class" ? "field" : "local";
+                const kind = global || ctx.kind === "module" ? "variable" : ctx.kind !== "class" ? "local"
+                    : ctx.enumeration ? "enumMember" : "field";
                 symbolId = b.find(owner, name) ?? declare(binding, owner, kind, name, type);
                 if (ctx.receiver === name)
                     ctx.receiver = undefined;
@@ -137,7 +143,9 @@ export function managedSymbols(b, file, root, language) {
                 return;
             if (own)
                 b.access({ ...use, lookup: name, member: true });
-            else if (["identifier", "super"].includes(object.type))
+            else if (object.type === "identifier")
+                b.access({ ...use, lookup: name, member: true, via: object.text });
+            else if (object.type === "super")
                 b.access(use);
             else
                 b.access({ ...use, ...span(field) });
@@ -159,16 +167,20 @@ export function managedSymbols(b, file, root, language) {
         const { scopeId } = ctx;
         const name = node.childForFieldName("name");
         if (classes.includes(node.type) || node.type === "class_body" || node.type === "annotation_type_declaration") {
-            const kind = node.type === "enum_declaration" ? "enum" :
+            const bases = supertypes(node);
+            const enumeration = node.type === "enum_declaration" || (python && bases.some(base => /^(?:enum\.)?(?:(?:Int|Str)?Enum|(?:Int)?Flag)$/.test(base)));
+            const kind = enumeration ? "enum" :
                 ["interface_declaration", "annotation_type_declaration"].includes(node.type) ? "interface" : "class";
             const id = declare(node, scopeId, kind, name?.text ?? `<anonymous@${node.startIndex}>`);
+            for (const base of bases)
+                b.inherit(id, { file, name: base });
             const classScope = b.scope(id);
             if (node.type === "record_declaration") {
                 for (const p of parameters(node.childForFieldName("parameters")))
                     declare(p.node, classScope, "field", p.name, p.type);
             }
             const body = node.childForFieldName("body") ?? node;
-            const inner = { scopeId: classScope, kind: "class", classScope };
+            const inner = { scopeId: classScope, kind: "class", classScope, enumeration };
             for (const item of children(body))
                 visit(item, inner);
             return;
@@ -192,8 +204,16 @@ export function managedSymbols(b, file, root, language) {
                 return;
             case "import_declaration": {
                 const parts = children(node);
-                if (parts.at(-1)?.type !== "asterisk") {
-                    declare(node, moduleScope, "import", parts[0].childForFieldName("name")?.text ?? parts[0].text);
+                const wildcard = parts.at(-1)?.type === "asterisk";
+                const target = parts[0]?.text.replace(/\s/g, "");
+                if (wildcard && target)
+                    b.importPackage(file, target);
+                else if (target) {
+                    const dot = target.lastIndexOf(".");
+                    const short = dot >= 0 ? target.slice(dot + 1) : target;
+                    declare(node, moduleScope, "import", short);
+                    if (dot > 0)
+                        b.importPackage(file, target.slice(0, dot), short);
                 }
                 return;
             }
@@ -303,10 +323,37 @@ export function managedSymbols(b, file, root, language) {
                 return access(node, ctx, "read");
             case "keyword_argument":
                 return visit(child("value"), ctx);
-            case "method_invocation":
-                visit(child("object"), ctx);
-                visit(child("arguments"), ctx);
+            case "switch_label": {
+                // Java omits the enum's name in `case ACTIVE:`; the switch value supplies its type.
+                let owner = node.parent;
+                while (owner && !owner.type.startsWith("switch_expression") && owner.type !== "switch_statement")
+                    owner = owner.parent;
+                const subject = owner?.childForFieldName("condition")?.firstNamedChild;
+                for (const part of children(node)) {
+                    if (part.type === "identifier" && subject?.type === "identifier") {
+                        b.access({ file, ...span(part), scopeId, mode: "read", lookup: part.text, via: subject.text });
+                    }
+                    else
+                        visit(part, ctx);
+                }
                 return;
+            }
+            case "method_invocation": {
+                const object = child("object");
+                visit(object, ctx);
+                visit(child("arguments"), ctx);
+                // The method name is a call. Only bare names, `this`, and typed locals can
+                // bind; other receivers keep the name as unresolved, never a lexical match.
+                const method = child("name");
+                const use = { file, ...span(method), scopeId, mode: "read", lookup: method.text, call: true };
+                if (!object)
+                    return b.access(use);
+                if (object.type === "this")
+                    return b.access({ ...use, member: true });
+                if (object.type === "identifier")
+                    return b.access({ ...use, member: true, via: object.text });
+                return b.access({ ...use, lookup: undefined });
+            }
         }
         for (const part of children(node))
             visit(part, ctx);

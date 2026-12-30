@@ -141,7 +141,9 @@ function record(node, out, alias) {
     if (list)
         visit(list, body);
     const label = id ? qualified(id) : { name: alias ?? `(anonymous:${node.startIndex})`, path: [] };
-    out.push({ ...span(node), kind: records.get(node.type), name: label.name, path: label.path, body, definition: !!list });
+    const bases = children(node).filter(n => n.type === "base_class_clause").flatMap(children)
+        .filter(n => n.type === "type_identifier" || n.type === "template_type").map(n => n.text);
+    out.push({ ...span(node), kind: records.get(node.type), name: label.name, path: label.path, body, bases, definition: !!list });
 }
 function lambda(node, out) {
     const fn = callable(node, node.childForFieldName("declarator") ?? undefined, `(lambda:${node.startIndex})`);
@@ -229,8 +231,9 @@ function visit(node, out, mode = "read") {
                 visit(object, out);
             // Never resolve another object's field as a local (or our own field).
             if (field.type === "field_identifier") {
-                const site = self || object.type === "identifier" ? node : field;
-                out.push({ ...span(site), mode, lookup: self ? field.text : undefined, member: self });
+                const named = object.type === "identifier";
+                out.push({ ...span(self || named ? node : field), mode, lookup: self || named ? field.text : undefined,
+                    member: true, via: named ? object.text : undefined });
             }
             return;
         }
@@ -360,6 +363,9 @@ function emit(b, file, scope, fact) {
     const key = ["block", "local", "lambda"].includes(kind) ? undefined : JSON.stringify([name, signature]);
     const role = definition ? "definition" : "declaration";
     const id = kind === "block" ? undefined : b.declare({ file, start, end, scopeId: scope.id, name, kind, key, type, returnType, role });
+    if (id)
+        for (const base of fact.bases ?? [])
+            b.inherit(id, { file, name: base });
     if (write)
         b.access({ ...write, file, scopeId: scope.id, mode: "write", symbolId: id });
     if (!body)

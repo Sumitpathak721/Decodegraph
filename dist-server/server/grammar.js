@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { Language, Parser } from "web-tree-sitter";
-import { cppFile, pythonFile } from "./extensions.js";
+import { cppFile, pythonFile, pythonModule } from "./extensions.js";
 export function otherLanguage(file) {
     if (pythonFile.test(file))
         return "python";
@@ -45,9 +45,8 @@ function syntaxError(root, language) {
         return root.descendantsOfType("block").find(n => n && !children(n).length);
 }
 function moduleName(file, language, root) {
-    if (language === "python") {
-        return file.replace(pythonFile, "").replace(/[/\\]__init__$/, "").replaceAll(/[/\\]/g, ".");
-    }
+    if (language === "python")
+        return pythonModule(file);
     if (language === "java") {
         const pkg = children(root).find(n => n.type === "package_declaration");
         if (pkg)

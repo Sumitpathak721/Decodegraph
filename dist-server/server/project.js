@@ -547,7 +547,7 @@ export async function openProject(directory, buildDir) {
             // Only cache read-only responses. Source spans and patches always come
             // from the freshly scanned files and the current analyzer.
             const cacheKey = selected ? revisionFor(projectId, input, { flows: [], diagnostics: [] }) : hash;
-            const result = edits ? compute() : await cached(projectId, `v31:${cacheKey}:${section}`, compute, validAnalysis);
+            const result = edits ? compute() : await cached(projectId, `v35:${cacheKey}:${section}`, compute, validAnalysis);
             function snapshot(data, revision) {
                 // Section analyses are cached by source content. Apply the current
                 // configuration afterwards, without mutating the cached declarations.
@@ -596,7 +596,7 @@ export async function openProject(directory, buildDir) {
             }
             catch (error) {
                 if (error instanceof AggregateError) {
-                    throw new ProjectError(500, "Rollback incomplete. Check .decodify-*.tmp backups.");
+                    throw new ProjectError(500, "Rollback incomplete. Check .decodegraph-*.tmp backups.");
                 }
                 throw new ProjectError(409, "Sync failed. Check disk changes and permissions, then reload.");
             }

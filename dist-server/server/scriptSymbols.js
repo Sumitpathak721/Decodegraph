@@ -69,6 +69,7 @@ export function scriptSymbols(b, program, source) {
     // TypeScript uses the same declaration node for both sides of a parameter property.
     const parameterFields = new Map();
     const uses = [];
+    const heritage = [];
     function declare(node, scopeId, kind, name, options = {}) {
         const decorators = kind === "field" && ts.isParameter(node) ? undefined : scriptDecorators(node);
         const id = b.declare({ ...source(node), kind, name, scopeId, decorators, ...options });
@@ -121,6 +122,11 @@ export function scriptSymbols(b, program, source) {
             const name = node.name?.text ?? inferredName(node) ?? "default";
             const id = declare(node, scopeId, kind, name, { key: kind === "interface" ? name : undefined,
                 type: ts.isTypeAliasDeclaration(node) ? node.type.getText() : undefined });
+            if (ts.isClassLike(node) || ts.isInterfaceDeclaration(node)) {
+                for (const clause of node.heritageClauses ?? [])
+                    for (const { expression } of clause.types)
+                        heritage.push({ id, base: expression });
+            }
             ctx = { ...ctx, scopeId: b.scope(id) };
         }
         else if (ts.isTypeParameterDeclaration(node)) {
@@ -239,6 +245,14 @@ export function scriptSymbols(b, program, source) {
             ? parameterFields.get(d) : ids.get(d)));
         if (targets.size === 1)
             return targets.values().next().value;
+    }
+    for (const { id, base } of heritage) {
+        let symbol = checker.getSymbolAtLocation(base);
+        if (symbol && symbol.flags & ts.SymbolFlags.Alias)
+            symbol = checker.getAliasedSymbol(symbol);
+        const target = symbol?.declarations?.map(d => ids.get(d)).find(Boolean);
+        if (target)
+            b.inherit(id, { id: target });
     }
     for (const { node, scopeId, initialization } of uses) {
         const access = initialization ? "write" : mode(node);

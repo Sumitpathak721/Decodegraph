@@ -182,7 +182,7 @@ export async function commit(root, before, changed) {
     const temps = new Set();
     const staged = [];
     async function stage(path, text, mode) {
-        const temp = join(dirname(path), `.decodify-${randomUUID()}.tmp`);
+        const temp = join(dirname(path), `.decodegraph-${randomUUID()}.tmp`);
         const handle = await fs.open(temp, "wx", 0o600);
         temps.add(temp);
         try {
@@ -231,7 +231,7 @@ export async function commit(root, before, changed) {
             temps.delete(backup);
         }
         if (failures.length)
-            throw new AggregateError([error, ...failures], "Sync failed; rollback incomplete. Check .decodify-*.tmp backups.");
+            throw new AggregateError([error, ...failures], "Sync failed; rollback incomplete. Check .decodegraph-*.tmp backups.");
         throw error;
     }
     finally {

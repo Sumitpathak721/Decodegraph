@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import { pythonModule } from "./extensions.js";
 function groupBy(items, key) {
     const groups = new Map();
     for (const item of items) {
@@ -76,10 +77,68 @@ function memberSignature(symbol, symbols) {
     });
     return `${name}(${parameters.join(", ")})${annotation(signature.returnType)}`;
 }
+const attributes = new Set(["field", "property", "constant", "enumMember"]);
+const declaredTypes = new Set(["class", "struct", "union", "interface", "enum", "type"]);
+// Interfaces, enums and data-only types have no method bodies, so the call
+// projection never sees them. Give each one with members its own class diagram.
+export function projectDeclaredTypes(flows, symbols, scopes, units) {
+    const byId = new Map(flows.map(flow => [flow.id, flow]));
+    const projected = new Set(flows.filter(flow => flow.id.startsWith("class:")).map(flow => flow.ownerSymbolId));
+    const members = groupBy([...symbols.values()].filter(s => attributes.has(s.kind) || s.kind === "method" || s.kind === "constructor"), symbol => scopes.get(symbol.scopeId)?.ownerSymbolId ?? "");
+    const architecture = byId.get("architecture");
+    for (const symbol of symbols.values()) {
+        const owned = members.get(symbol.id);
+        if (!declaredTypes.has(symbol.kind) || projected.has(symbol.id) || !owned || owned.some(m => m.bodyWorkflowId)
+            || !/^[\p{L}_$]/u.test(symbol.name))
+            continue;
+        const span = (symbol.occurrences.find(o => o.role === "definition") ?? symbol.occurrences[0]).source;
+        const unit = units.get(span.sourceUnitId);
+        if (!unit || unit.language === "unknown")
+            continue;
+        const { language, path: file } = unit;
+        const script = language === "typescript" || language === "javascript";
+        const containers = [symbol.name];
+        const namespaces = [];
+        for (let scope = scopes.get(symbol.scopeId); scope; scope = scopes.get(scope.parentScopeId ?? "")) {
+            if (!scope.ownerSymbolId)
+                continue;
+            const grouping = scope.kind === "namespace" || scope.kind === "package" || scope.kind === "module";
+            (grouping && !script ? namespaces : containers).unshift(scope.name);
+        }
+        const module = namespaces.join(language === "cpp" || language === "ruby" ? "::" : ".")
+            || (language === "python" ? pythonModule(file) : file);
+        const scope = { language, module, containers, wrappers: [] };
+        const source = { file, start: span.start, end: span.end, line: span.startLine };
+        const id = componentId({ scope, source });
+        let component = byId.get(`component:${id}`);
+        if (!component) {
+            const label = componentLabel({ scope, source });
+            const used = architecture?.steps.some(step => step.label === label);
+            const moduleScope = { ...scope, containers: [] };
+            component = { id: `component:${id}`, kind: "component", name: `${label} Diagram`, scope: moduleScope, steps: [], edges: [], ownedCount: 0 };
+            flows.push(component);
+            byId.set(component.id, component);
+            architecture?.steps.push({ id, kind: "action", label: used ? `${label} (${module === file ? file : language})` : label,
+                scope: moduleScope, opens: component.id, source, fields: [] });
+        }
+        // Overloaded generic names and separate build targets can share a path.
+        let key = `${encodeURIComponent(id)}:${containers.map(encodeURIComponent).join(":")}`;
+        if (byId.has(`class:${key}`))
+            key += `:${symbol.id}`;
+        const name = containers.join(language === "cpp" ? "::" : ".");
+        const flow = { id: `class:${key}`, kind: "component", name: `${name} Diagram · ${component.name.replace(/ Diagram$/, "")}`,
+            scope, ownerSymbolId: symbol.id, steps: [], edges: [], ownedCount: 0 };
+        flows.push(flow);
+        byId.set(flow.id, flow);
+        const count = component.ownedCount ?? component.steps.length;
+        component.steps.splice(count, 0, { id: `type:${key}`, kind: "action", label: name, scope, symbolId: symbol.id, span,
+            opens: flow.id, source, fields: [] });
+        component.ownedCount = count + 1;
+    }
+}
 // Enrich the class projection only after body ownership has been resolved.
 // Never add declarations to the call graph, logic workflows or user journeys.
 export function projectClassMembers(classes, symbols, scopeOwner, paths) {
-    const attributes = new Set(["field", "property", "constant", "enumMember"]);
     const unprojected = [...symbols.values()].filter(symbol => !symbol.bodyWorkflowId &&
         (attributes.has(symbol.kind) || symbol.kind === "method" || symbol.kind === "constructor"));
     const declarations = groupBy(unprojected, symbol => scopeOwner(symbol.scopeId) ?? "");
@@ -107,8 +166,8 @@ export function projectClassMembers(classes, symbols, scopeOwner, paths) {
             name: name || flow.name, kind: owner ? owner.kind : "class",
             members: owned.map(step => {
                 const symbol = step.symbolId ? symbols.get(step.symbolId) : undefined;
-                const attribute = symbol && attributes.has(symbol.kind);
-                return { id: step.id, kind: attribute ? "attribute" : "method",
+                const kind = symbol?.kind === "enumMember" ? "value" : symbol && attributes.has(symbol.kind) ? "attribute" : "method";
+                return { id: step.id, kind,
                     signature: symbol && symbol.kind !== "script" ? memberSignature(symbol, symbols) : step.label };
             }),
         };
