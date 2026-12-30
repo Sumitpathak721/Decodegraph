@@ -94,6 +94,8 @@ export type CodeSymbol = {
   signature?: { parameters: { symbolId: string }[]; returnType?: SymbolType };
   decorators?: string[];
   bodyWorkflowId?: string;
+  // Inherited method declarations this method implements or overrides.
+  overrides?: string[];
 };
 export type SymbolUse = {
   name: string; symbolId?: string; reference: SymbolSpan; scopeId: string;
@@ -164,7 +166,7 @@ export type Flow = {
   // Key the compartments by step ID: a local diagram edit may hide any row.
   classDiagram?: {
     name: string; kind: SymbolKind;
-    members: { id: string; kind: "attribute" | "method"; signature: string }[];
+    members: { id: string; kind: "value" | "attribute" | "method"; signature: string }[];
   };
   entrances?: string[][];
   options?: { path: string[]; step: string; flow?: string }[];
@@ -302,7 +304,7 @@ export type Files = Map<string, string>;
 export type GraphLocation = { section: string; flowId: string; stepId?: string };
 export type ReferenceSite = {
   file: string; line: number; context?: string; location?: GraphLocation;
-  role: "declaration" | "definition" | "call" | "inferred call" | SymbolUse["mode"];
+  role: "declaration" | "definition" | "implementation" | "call" | "inferred call" | SymbolUse["mode"];
 };
 export type NodeReferences = {
   groups: { section: string; symbolId: string; name: string; kind: SymbolKind; sites: ReferenceSite[] }[];

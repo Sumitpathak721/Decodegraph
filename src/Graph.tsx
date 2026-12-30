@@ -175,6 +175,7 @@ function ClassDiagram({ flow, title, selection, select, open, remove, readOnly, 
     const external = owner && !members.has(step.id) && !label.includes(".") && !label.includes("::");
     return [step.id, members.get(step.id)?.signature ?? (external ? `${owner}.${label}` : label)];
   }));
+  const values = flow.steps.filter(s => members.get(s.id)?.kind === "value");
   const attributes = flow.steps.filter(s => members.get(s.id)?.kind === "attribute");
   const methods = flow.steps.filter(s => members.get(s.id)?.kind === "method");
   const references = flow.steps.filter(s => !members.has(s.id));
@@ -218,8 +219,9 @@ function ClassDiagram({ flow, title, selection, select, open, remove, readOnly, 
         <strong>{diagram.name}</strong>
         {flow.scope && <small>{flow.scope.module}</small>}
       </div>
-      {compartment("Attributes", attributes)}
-      {compartment("Methods", methods)}
+      {!!values.length && compartment("Values", values)}
+      {(!values.length || !!attributes.length) && compartment("Attributes", attributes)}
+      {(!values.length || !!methods.length) && compartment("Methods", methods)}
     </div>
     {!!references.length && <div className="uml-adjacent">{compartment("External references", references)}</div>}
     {!!flow.edges.length && <div className="uml-adjacent uml-compartment">

@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { Language, Parser, type Node, type Tree } from "web-tree-sitter";
 import type { Files, Language as SourceLanguage, Scope, Step } from "../shared.js";
-import { cppFile, pythonFile } from "./extensions.js";
+import { cppFile, pythonFile, pythonModule } from "./extensions.js";
 
 type Dialect = "python" | "cpp" | "java";
 export function otherLanguage(file: string): Dialect | undefined {
@@ -61,9 +61,7 @@ function syntaxError(root: Node, language: Dialect) {
 }
 
 function moduleName(file: string, language: Dialect, root: Node): string {
-  if (language === "python") {
-    return file.replace(pythonFile, "").replace(/[/\\]__init__$/, "").replaceAll(/[/\\]/g, ".");
-  }
+  if (language === "python") return pythonModule(file);
   if (language === "java") {
     const pkg = children(root).find(n => n.type === "package_declaration");
     if (pkg) return children(pkg).at(-1)?.text.replace(/\s/g, "") ?? file;

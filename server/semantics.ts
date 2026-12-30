@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { semanticVersion, type CodeSymbol, type Files, type Flow, type SemanticIndex, type Snapshot, type Step,
   type SymbolSpan, type SymbolUse } from "../shared.js";
-import { projectClassMembers } from "./projections.js";
+import { projectClassMembers, projectDeclaredTypes } from "./projections.js";
 import { typeInfo } from "./symbolType.js";
 
 type Site = { file: string; start: number; end: number };
@@ -34,6 +34,9 @@ export class SemanticBuilder {
   private readonly pending: Access[] = [];
   private readonly deferred: (() => void)[] = [];
   private readonly bodies = new Map<string, string>();
+  private readonly imports = new Map<string, { exact: Map<string, string>; wildcards: Set<string> }>();
+  private readonly receivers = new Map<string, string>();
+  private readonly bases = new Map<string, ({ id: string } | { file: string; name: string })[]>();
 
   constructor(private readonly files: Files, languageOf: (file: string) => Unit["language"], overview = false) {
     for (const [path, text] of files) {
@@ -98,6 +101,7 @@ export class SemanticBuilder {
   receiverScope(parentScopeId: string, name: string, ownerSymbolId?: string) {
     const id = idFor("receiver", parentScopeId, name);
     if (ownerSymbolId) {
+      this.receivers.set(ownerSymbolId, id);
       this.scopes.set(id, { id, name, parentScopeId, ownerSymbolId, kind: this.kind(ownerSymbolId) });
     } else if (!this.scopes.has(id)) {
       this.scopes.set(id, { id, name, parentScopeId, kind: "type" });
@@ -189,10 +193,19 @@ export class SemanticBuilder {
   access(use: Access) {
     if (use.start >= 0 && use.end > use.start && use.end <= this.file(use.file).length) this.pending.push(use);
   }
+  importPackage(file: string, pkg: string, name?: string) {
+    const entry = this.imports.get(file) ?? { exact: new Map(), wildcards: new Set() };
+    this.imports.set(file, entry);
+    if (name) entry.exact.set(name, pkg);
+    else entry.wildcards.add(pkg);
+  }
   private resolve(use: Access) {
     if (use.symbolId) return this.symbols.get(use.symbolId)?.id;
     if (!use.lookup) return;
-    return use.via ? this.receiverMember(use, use.via, use.lookup) : this.lookup(use, use.lookup);
+    const member = use.via && this.receiverMember(use, use.via, use.lookup);
+    // A case label names an enum value first, otherwise a constant in scope.
+    if (member || (use.via && use.member)) return member || undefined;
+    return this.lookup(use, use.lookup) ?? (use.member || use.call ? undefined : this.importedType(use.file, use.lookup));
   }
   // Searches the scopes visible from a use. Members search only the nearest class scope.
   private lookup(use: Scoped, name: string) {
@@ -217,12 +230,93 @@ export class SemanticBuilder {
   private receiverMember(use: Scoped, receiver: string, name: string) {
     const scoped = { ...use, member: false, call: undefined };
     const holder = this.lookup(scoped, receiver);
-    const type = holder ? this.symbols.get(holder)?.type : undefined;
-    const typeName = type?.normalized === "generic" ? type.name : type?.sourceText;
-    const owner = typeName && /^\w+$/.test(typeName) ? this.lookup(scoped, typeName) : undefined;
-    if (!owner || !types.has(this.symbols.get(owner)!.kind)) return;
-    const choices = this.bindings.get(`scope:${owner}`)?.get(name)?.filter(s => callable.has(s.kind));
-    return choices?.length === 1 ? choices[0].id : undefined;
+    const symbol = holder ? this.symbols.get(holder) : undefined;
+    let type = symbol?.type;
+    while (type && ["pointer", "nullable", "reference"].includes(type.normalized)) type = type.arguments?.[0];
+    // `Status.ACTIVE` and `Price.compute()` name the type itself, possibly through an import.
+    const owner = !symbol || symbol.kind === "import" || types.has(symbol.kind) ? this.typeNamed(scoped, receiver)
+      : type && this.typeNamed(scoped, type.normalized === "generic" ? type.name! : type.sourceText);
+    return owner && this.memberOf(owner, name, use.call);
+  }
+  private typeNamed(use: Scoped, text: string) {
+    const name = text.replace(/^(?:(?:const|volatile|struct|class|enum)\s+)+/, "").replace(/<.*$/s, "").trim();
+    if (!/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(name)) return;
+    const id = this.lookup(use, name);
+    return id && types.has(this.kind(id)) ? id : this.importedType(use.file, name);
+  }
+  private memberScope(typeId: string) { return this.receivers.get(typeId) ?? `scope:${typeId}`; }
+  // The nearest declaration wins; only then look through its supertypes.
+  private memberOf(owner: string, name: string, call?: true, seen = new Set<string>()): string | undefined {
+    if (seen.has(owner)) return;
+    seen.add(owner);
+    const all = this.bindings.get(this.memberScope(owner))?.get(name) ?? [];
+    const data = all.filter(s => !callable.has(s.kind));
+    const choices = call || !data.length ? all.filter(s => callable.has(s.kind)) : data;
+    if (choices.length) return choices.length === 1 ? choices[0].id : undefined;
+    const field = call && this.lombokField(owner, name);
+    if (field) return field;
+    for (const base of this.supertypes(owner)) {
+      const id = this.memberOf(base, name, call, seen);
+      if (id) return id;
+    }
+  }
+  // Lombok accessors have no source; the field is their only declaration.
+  private lombokField(owner: string, accessor: string) {
+    const [, prefix, name] = /^(get|is|set)(\p{Lu}.*)$/u.exec(accessor) ?? [];
+    if (!name) return;
+    const field = this.bindings.get(this.memberScope(owner))?.get(name[0].toLowerCase() + name.slice(1))?.find(s => s.kind === "field");
+    const annotations = prefix === "set" ? /^(?:lombok\.)?(?:Setter|Data)$/ : /^(?:lombok\.)?(?:Getter|Data|Value)$/;
+    if ([field, this.symbols.get(owner)].some(s => s?.decorators?.some(d => annotations.test(d)))) return field?.id;
+  }
+  // Pass a resolved ID, or a name to look up once every file is declared.
+  inherit(typeId: string, base: { id: string } | { file: string; name: string }) {
+    if (!this.bases.has(typeId)) this.bases.set(typeId, []);
+    this.bases.get(typeId)!.push(base);
+  }
+  private supertypes(typeId: string) {
+    const { scopeId } = this.symbols.get(typeId)!;
+    return (this.bases.get(typeId) ?? []).flatMap(base => {
+      const id = "id" in base ? base.id : this.typeNamed({ file: base.file, scopeId, start: Infinity }, base.name);
+      return id && id !== typeId ? [id] : [];
+    });
+  }
+  // Match inherited methods by name and arity, then by parameter types when overloaded.
+  private linkOverrides() {
+    const arity = (s: CodeSymbol) => s.signature?.parameters.length ?? 0;
+    const shape = (s: CodeSymbol) => JSON.stringify(s.signature?.parameters.map(p => this.symbols.get(p.symbolId)?.type?.sourceText));
+    const methods = (typeId: string, name: string, count: number) => (this.bindings.get(this.memberScope(typeId))?.get(name) ?? [])
+      .filter(s => s.kind === "method" && arity(s) === count);
+    for (const typeId of this.bases.keys()) {
+      const ancestors = new Set(this.supertypes(typeId));
+      for (const id of ancestors) for (const base of this.supertypes(id)) ancestors.add(base);
+      ancestors.delete(typeId);
+      for (const [name, symbols] of this.bindings.get(this.memberScope(typeId)) ?? []) {
+        for (const method of symbols) {
+          if (method.kind !== "method") continue;
+          const siblings = methods(typeId, name, arity(method));
+          for (const ancestor of ancestors) {
+            let matches = methods(ancestor, name, arity(method));
+            if (siblings.length > 1 || matches.length > 1) matches = matches.filter(s => shape(s) === shape(method));
+            if (matches.length === 1) (method.overrides ??= []).push(matches[0].id);
+          }
+        }
+      }
+    }
+  }
+  private importedType(file: string, typeName: string) {
+    const entry = this.imports.get(file);
+    if (!entry) return;
+    const global = this.global(file);
+    const inPackage = (pkg: string) => {
+      const pkgs = this.bindings.get(global)?.get(pkg);
+      if (pkgs?.length !== 1) return;
+      const found = this.bindings.get(`scope:${pkgs[0].id}`)?.get(typeName)?.filter(s => types.has(s.kind));
+      return found?.length === 1 ? found[0].id : undefined;
+    };
+    const exact = entry.exact.get(typeName);
+    if (exact) return inPackage(exact);
+    const matches = [...entry.wildcards].map(inPackage).filter((id): id is string => !!id);
+    return matches.length === 1 ? matches[0] : undefined;
   }
 
   finish(flows: Flow[], diagnostics: string[]): SemanticIndex {
@@ -262,8 +356,11 @@ export class SemanticBuilder {
     for (const flow of classFlows) {
       const classes = new Set<string>();
       for (const step of flow.steps.slice(0, flow.ownedCount)) {
-        const owner = step.opens && owners.get(step.opens);
+        // A bodyless method opens nothing; its declaration has the same span.
+        const id = step.opens ? owners.get(step.opens)?.id : this.bodies.get(siteKey(step.source));
+        const owner = id && this.symbols.get(id);
         if (!owner) continue;
+        step.symbolId ??= owner.id;
         const parent = this.scopes.get(owner.scopeId)?.ownerSymbolId;
         if (parent && types.has(this.kind(parent))) classes.add(parent);
       }
@@ -272,6 +369,9 @@ export class SemanticBuilder {
         owners.set(flow.id, this.symbols.get(flow.ownerSymbolId)!);
       }
     }
+    this.linkOverrides();
+    const units = new Map([...this.units.values()].map(unit => [unit.id, unit]));
+    projectDeclaredTypes(flows, this.symbols, this.scopes, units);
     for (const flow of flows) {
       if (flow.kind === "logic") continue;
       for (const edge of flow.edges) edge.kind = edge.label === "calls" ? "call" : "dependency";
@@ -280,8 +380,8 @@ export class SemanticBuilder {
         if (owner) step.symbolId ??= owner.id;
       }
     }
-    const sourceUnits = [...this.units.values()];
-    if (classFlows.length) projectClassMembers(classFlows, this.symbols, id => this.scopes.get(id)?.ownerSymbolId,
+    const sourceUnits = [...units.values()];
+    projectClassMembers(flows.filter(flow => flow.id.startsWith("class:")), this.symbols, id => this.scopes.get(id)?.ownerSymbolId,
       new Map(sourceUnits.map(unit => [unit.id, unit.path])));
     const references = this.attach(workflows);
     for (const note of diagnostics) {
@@ -434,6 +534,7 @@ export function semanticDocument(snapshot: Snapshot, selected?: Flow) {
     const symbol = symbols.get(id);
     if (!symbol) continue;
     include(symbol.scopeId);
+    for (const base of symbol.overrides ?? []) include(base);
     for (const o of symbol.occurrences) include(o.source.sourceUnitId);
     for (const p of symbol.signature?.parameters ?? []) include(p.symbolId);
   }

@@ -64,6 +64,7 @@ export function scriptSymbols(b: SemanticBuilder, program: ts.Program, source: (
   // TypeScript uses the same declaration node for both sides of a parameter property.
   const parameterFields = new Map<ts.ParameterDeclaration, string>();
   const uses: { node: Access; scopeId: string; initialization?: string }[] = [];
+  const heritage: { id: string; base: ts.Expression }[] = [];
 
   function declare(node: ts.Node, scopeId: string, kind: SymbolKind, name: string,
     options: { type?: string; returnType?: string; key?: string; role?: "definition" | "declaration" } = {}) {
@@ -114,6 +115,9 @@ export function scriptSymbols(b: SemanticBuilder, program: ts.Program, source: (
       const name = node.name?.text ?? inferredName(node) ?? "default";
       const id = declare(node, scopeId, kind, name, { key: kind === "interface" ? name : undefined,
         type: ts.isTypeAliasDeclaration(node) ? node.type.getText() : undefined });
+      if (ts.isClassLike(node) || ts.isInterfaceDeclaration(node)) {
+        for (const clause of node.heritageClauses ?? []) for (const { expression } of clause.types) heritage.push({ id, base: expression });
+      }
       ctx = { ...ctx, scopeId: b.scope(id) };
     } else if (ts.isTypeParameterDeclaration(node)) {
       declare(node, scopeId, "type", node.name.text, { type: node.constraint?.getText() });
@@ -214,6 +218,13 @@ export function scriptSymbols(b: SemanticBuilder, program: ts.Program, source: (
     const targets = new Set(declarations.map(d => ts.isParameter(d) && symbol.flags & ts.SymbolFlags.Property
       ? parameterFields.get(d) : ids.get(d)));
     if (targets.size === 1) return targets.values().next().value;
+  }
+
+  for (const { id, base } of heritage) {
+    let symbol = checker.getSymbolAtLocation(base);
+    if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+    const target = symbol?.declarations?.map(d => ids.get(d)).find(Boolean);
+    if (target) b.inherit(id, { id: target });
   }
 
   for (const { node, scopeId, initialization } of uses) {

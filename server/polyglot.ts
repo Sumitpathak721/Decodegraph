@@ -272,16 +272,33 @@ function callee(node: Node) {
   }
 }
 
-// Simple class name declared for a Java parameter or local; `var` and qualified types stay unknown.
+// Simple class name declared for a Java parameter, local, or enclosing class field.
 function declaredClass(node: Node, name: string) {
-  for (const n of descendants(node)) {
-    const declared = n.type === "formal_parameter" ? [n.childForFieldName("name")]
-      : n.type === "local_variable_declaration" ? n.childrenForFieldName("declarator").map(d => d?.childForFieldName("name"))
-      : [];
-    if (!declared.some(d => d?.text === name)) continue;
-    const type = n.childForFieldName("type")?.text.replace(/<.*$/s, "");
-    return type && type !== "var" && /^\w+$/.test(type) ? type : undefined;
+  const findType = (root: Node, fieldOnly: boolean) => {
+    for (const n of descendants(root)) {
+      const declared = !fieldOnly && n.type === "formal_parameter" ? [n.childForFieldName("name")]
+        : !fieldOnly && n.type === "local_variable_declaration" ? n.childrenForFieldName("declarator").map(d => d?.childForFieldName("name"))
+        : fieldOnly && n.type === "field_declaration" ? n.childrenForFieldName("declarator").map(d => d?.childForFieldName("name"))
+        : [];
+      if (!declared.some(d => d?.text === name)) continue;
+      const type = n.childForFieldName("type")?.text.replace(/<.*$/s, "");
+      return type && type !== "var" && /^\w+$/.test(type) ? type : undefined;
+    }
+  };
+  return findType(node, false) ?? (node.parent ? findType(node.parent, true) : undefined);
+}
+
+function javaImportedPackages(root: Node, typeName: string) {
+  const pkgs: string[] = [];
+  for (const child of children(root)) {
+    if (child.type !== "import_declaration") continue;
+    const parts = children(child);
+    const target = parts[0]?.text.replace(/\s/g, "");
+    if (!target) continue;
+    if (parts.at(-1)?.type === "asterisk") pkgs.push(target);
+    else if (target.endsWith(`.${typeName}`)) return [target.slice(0, -typeName.length - 1)];
   }
+  return pkgs;
 }
 
 // Produce lookup keys from innermost to outermost; never fall back to a
@@ -308,10 +325,13 @@ function candidates(fn: Definition, ref: string, shadowed?: Set<string>): string
   if (member && receiver === "this") return [qualify(...containers, member)];
   if (language === "java") {
     if (!member) return [qualify(...containers, ref)];
-    if (!shadowed?.has(receiver)) return [qualify(ref)];
-    // A typed parameter or local calls a member of its declared class.
+    // A typed parameter, local, or enclosing class field calls a member of its declared class.
     const type = declaredClass(fn.node, receiver);
-    return type ? [qualify(type, member)] : [];
+    if (type) {
+      const imported = javaImportedPackages(fn.node.tree.rootNode, type).map(pkg => `${pkg}.${type}.${member}`);
+      return [...imported, qualify(type, member)];
+    }
+    return shadowed?.has(receiver) ? [] : [qualify(ref)];
   }
   if (shadowed?.has(receiver)) return [];
   const names = [];

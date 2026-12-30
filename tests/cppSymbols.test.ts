@@ -94,7 +94,7 @@ test("C++ block and lambda bindings shadow bare fields but never explicit this a
   assert.equal(lambda.signature?.parameters[0].symbolId, param.id);
   assert.deepEqual(index.references.filter(r => ["cost", "this->cost", "other.cost"].includes(r.name)).map(r => [r.mode, r.symbolId]), [
     ["write", field.id], ["both", field.id], ["write", local.id], ["both", local.id],
-    ["both", field.id], ["read", local.id], ["write", undefined], ["read", local.id],
+    ["both", field.id], ["read", local.id], ["write", field.id], ["read", local.id],
     ["read", field.id], ["read", field.id], ["read", param.id], ["read", field.id],
   ]);
 });

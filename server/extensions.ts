@@ -3,6 +3,10 @@ export const cppFile = /\.(?:c|cc|cp|cpp|cxx|c\+\+|h|hh|hpp|hxx|h\+\+|inl|ipp|tp
 export const pythonFile = /\.pyw?$/i;
 export const csharpFile = /\.(?:csx?|cake)$/i;
 
+export function pythonModule(file: string) {
+  return file.replace(pythonFile, "").replace(/[/\\]__init__$/, "").replaceAll(/[/\\]/g, ".");
+}
+
 export function scriptLanguage(file: string) {
   if (/\.(?:jsx?|[mc]js)$/i.test(file)) return "javascript";
   if (/\.(?:tsx?|[mc]ts)$/i.test(file) && !/\.d\.[mc]?ts$/i.test(file)) return "typescript";

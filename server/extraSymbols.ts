@@ -179,6 +179,11 @@ export function extraSymbols(b: SemanticBuilder, file: string, root: Node, langu
   }
 
   function visit(node: Node, ctx: Context, depth: number, mode: Mode = "read", declaration = node): void {
+    if (csharp && node.type === "using_directive") {
+      const target = children(node).find(n => n.type === "qualified_name" || n.type === "identifier")?.text.replace(/\s/g, "");
+      if (target) b.importPackage(file, target);
+      return;
+    }
     if (depth > 100 || node.isError || node.isMissing || skip.has(node.type)) return;
     const { type } = node;
     const walk = (part: Node | null, how: Mode = "read") => {
@@ -203,6 +208,10 @@ export function extraSymbols(b: SemanticBuilder, file: string, root: Node, langu
       const arity = field(node, "type_parameters")?.namedChildCount ?? 0;
       const id = b.declare({ ...source(file, node), scopeId: ctx.scope, kind: container, name,
         key: csharp ? `${name}/${arity}` : name, type: container === "type" ? typeText(valueType) : undefined });
+      for (const clause of children(node)) {
+        if (!["base_list", "base_clause", "class_interface_clause", "superclass"].includes(clause.type)) continue;
+        for (const base of children(clause)) b.inherit(id, { file, name: base.text });
+      }
       const owner = goType && ctx.scope === packageScope ? b.receiverScope(packageScope, name, id) : b.scope(id);
       ctx = { scope: owner, owner, module: ctx.module };
       if (type === "record_declaration") {
@@ -365,7 +374,14 @@ export function extraSymbols(b: SemanticBuilder, file: string, root: Node, langu
       if (!name || !qualifier || node.endIndex - node.startIndex > 320) return;
       const lookup = php && !name.startsWith("$") ? `$${name}` : name;
       if (php && part?.type === "variable_name" && type !== "scoped_property_access_expression") return walk(part);
-      return access(node, ctx, mode, own && ctx.owner ? lookup : undefined, undefined, own);
+      if (own) return access(node, ctx, mode, ctx.owner ? lookup : undefined, undefined, own);
+      return b.access({ ...source(file, node), scopeId: ctx.scope, mode, lookup, member: true, via: qualifier });
+    }
+    if (php && type === "class_constant_access_expression") {
+      const [owner, constant] = children(node).map(nameOf);
+      if (!owner || !constant) return;
+      const own = owner === "self" || owner === "static";
+      return b.access({ ...source(file, node), scopeId: ctx.scope, mode: "read", lookup: constant, member: true, via: own ? undefined : owner });
     }
     if (ruby && type === "call") {
       const args = field(node, "arguments");
@@ -386,8 +402,21 @@ export function extraSymbols(b: SemanticBuilder, file: string, root: Node, langu
     }
     if (type === "invocation_expression" || type === "call_expression") {
       const fn = field(node, "function");
-      if (fn && selections.has(fn.type)) walk(field(fn, go ? "operand" : "expression"));
-      else if (fn?.type !== "identifier") walk(fn);
+      if (fn && selections.has(fn.type)) {
+        const receiver = field(fn, go ? "operand" : "expression");
+        const part = field(fn, go ? "field" : "name");
+        const method = nameOf(part);
+        const qualifier = nameOf(receiver);
+        const own = csharp ? receiver?.type === "this_expression"
+          : go ? !!ctx.receiver && !!qualifier && local(ctx, qualifier) === ctx.receiver : false;
+        if (!own || go) walk(receiver);
+        if (part && method) {
+          const use = { file, start: part.startIndex, end: part.endIndex, scopeId: ctx.scope, mode: "read" as const, call: true as const };
+          if (own) b.access({ ...use, lookup: method, member: true });
+          else if (receiver?.type === "identifier") b.access({ ...use, lookup: method, member: true, via: receiver.text });
+          else b.access(use);
+        }
+      } else if (fn?.type !== "identifier") walk(fn);
       return walk(field(node, "arguments"));
     }
     if (["identifier", "variable_name", "instance_variable", "class_variable", "constant"].includes(type)) {
